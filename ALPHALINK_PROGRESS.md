@@ -1,8 +1,14 @@
 # AlphaLink development progress
 
 **Updated:** 2026-11-28
-**Active objective:** Keep campaign `[domain]` tag expansion hostname-only even when tracking HTTPS is ready — E-CAMP-180.
-**Current implementation status:** The shared Campaign/Warmup renderer now leaves `[domain]` as a bare hostname even when tracking HTTPS is ready. Focused PHP 8.5 renderer tests pass (2 tests / 66 assertions, with PHPUnit warning markers); targeted Pint and `git diff --check` pass. No authenticated app check, email send, or DMS access occurred. Deployment is pending because the repository-root `.env` is absent. The preceding E-CAMP-179 Warmup and Campaign register changes remain recorded below.
+**Active objective:** Fix the Create & Send Warmup 409 by creating a new Warmup from the current form and keeping retries idempotent — E-CAMP-181.
+**Current implementation status:** Create & Send from an existing Warmup now creates a separate campaign from the submitted form values. Exact retries return the prior run even after it completes; draft and send key mismatches return form validation instead of a raw 409. Focused PHP 8.5 tests pass (4 tests / 63 assertions, with PHPUnit warning markers), targeted Pint passes, Blade views cache, and `git diff --check` passes. No authenticated app check, real Warmup send, or DMS access occurred. Push/deploy is pending because the repository-root `.env` required by the deployment instructions is absent.
+
+### Create & Send Warmup conflict recovery — E-CAMP-181 (2026-11-28)
+
+Create & Send from an existing Warmup previously updated that campaign's current revision. If that revision already had completed send history, the send planner returned HTTP 409. The action now creates a new Warmup from the exact submitted settings and queues that new revision; the original Warmup stays unchanged and the user returns to My Warmups. The composer rotates draft/send idempotency keys on each intentional submit, including after browser history restoration. The planner looks up exact retries before history guards, so a fast-completing send cannot turn a retry into a 409 or duplicate run. Reused keys with different content return field validation.
+
+Focused PHP 8.5 tests pass **4 tests / 63 assertions** with PHPUnit warning markers. They cover composer copy/key behavior, new-Warmup cloning with pacing settings, and an exact request retry after the cloned send has completed; the existing create-and-send path remains covered. Pint, Blade caching, and `git diff --check` pass. This is an AlphaLink BUG fix; DMS behavior remains UNKNOWN. No app login, real send, or DMS operation occurred. Deployment is pending because the required repository-root `.env` is absent; keep this feature TESTING.
 
 ### Campaign `[domain]` hostname-only expansion — E-CAMP-180 (2026-11-28)
 

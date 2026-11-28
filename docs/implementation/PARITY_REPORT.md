@@ -3,6 +3,12 @@
 > **Archived comparison report.** Its dated comparisons and status snapshots preserve historical evidence; they do not define AlphaLink's current product identity or active requirements.
 
 
+## Create & Send Warmup conflict recovery — E-CAMP-181 (2026-11-28)
+
+Create & Send from an existing Warmup used to update and send the same campaign revision. A completed prior run therefore produced HTTP 409. AlphaLink now creates a distinct Warmup campaign from the submitted form values, queues its saved revision, and redirects to My Warmups. The original campaign and revision history remain unchanged. Form submissions rotate their idempotency keys; the send planner recognizes an exact retry before checking completed-run history, while conflicting key reuse returns form validation. Tests verify the new campaign, current message/mode/millisecond settings, queue handoff, and retry after the run completes without creating a second run.
+
+Focused PHP 8.5 tests pass **4 / 63 assertions** with PHPUnit warning markers; Pint, Blade cache compilation, and `git diff --check` pass. No authenticated AlphaLink check, real send, or DMS operation was performed. This fixes AlphaLink behavior only (BUG); DMS semantics remain UNKNOWN. Deployment was not attempted because the required repository-root `.env` is absent. Keep Warmup TESTING and DMS-WARMUP-001 INVESTIGATING.
+
 ## Campaign `[domain]` hostname-only expansion — E-CAMP-180 (2026-11-28)
 
 AlphaLink's shared Campaign/Warmup tag renderer previously added an implicit `https://` before bare `[domain]` expansions when `domain_https` was true. That prefix is removed: `[domain]` now yields the hostname alone, while a literal scheme authored around the tag remains part of the message and existing tracking-link normalization remains intact. The regression checks bare `[domain]`, `[domain]/path`, and explicitly authored `https://[domain]/path` with tracking HTTPS enabled. PHP 8.5 focused test passes (2 / 66 assertions, with PHPUnit warning markers); targeted Pint and `git diff --check` pass. This is an AlphaLink BUG fix. No authenticated app check, email send, or DMS access occurred. Deployment is pending because the repository-root `.env` is absent. Historical DMS tag behavior remains UNKNOWN; keep DMS-CAMP-001 IMPLEMENTING.

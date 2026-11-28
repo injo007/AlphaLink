@@ -89,7 +89,7 @@
             <li><a href="{{ route('console.warmups.create', $workspace->id) }}"><span>CREATE WARMUP</span><i class="fas fa-plus"></i></a></li>
         @endif
         @if ($isWarmup)
-            <li><a href="#" data-send-action title="Save the current Warmup settings and queue that revision"><span>CREATE &amp; SEND WARMUP</span><i class="fas fa-paper-plane"></i></a></li>
+            <li><a href="#" data-send-action title="Create a new Warmup from these settings and start it"><span>CREATE &amp; SEND WARMUP</span><i class="fas fa-paper-plane"></i></a></li>
         @elseif ($draft)
             <li><a href="#" data-send-action title="Queue this saved Drop using the saved recipient selection"><span>SEND DROP</span><i class="fas fa-paper-plane"></i></a></li>
         @else
@@ -473,7 +473,7 @@
                 <small id="warmup-readiness-desc">All required configuration valid</small>
             </section>
             <section class="campaign-summary-actions">
-                <p>{{ $draft ? 'Save changes and return to My Warmups, or create and send this revision.' : 'Save the Warmup or create and send it in one step.' }}</p>
+                <p>{{ $draft ? 'Save changes and return to My Warmups, or create a new Warmup from these settings and start it.' : 'Save the Warmup or create a new Warmup and start it in one step.' }}</p>
                 <button class="btn btn-primary campaign-create-submit" id="warmup-summary-save-btn" type="button" onclick="document.getElementById('save-mailer-draft').click()">
                     <i class="fas fa-save mr-1"></i> {{ $draft ? 'SAVE WARMUP' : 'CREATE WARMUP' }}
                 </button>
@@ -1150,12 +1150,31 @@
     if (!root || !form) return;
     const isDrop = root.dataset.kind === 'drop';
     let submissionPending = false;
+    const freshUuid = () => {
+        if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+        const bytes = new Uint8Array(16);
+        if (window.crypto?.getRandomValues) {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            for (let index = 0; index < bytes.length; index++) bytes[index] = Math.floor(Math.random() * 256);
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    };
     form.addEventListener('submit', event => {
         if (submissionPending) {
             event.preventDefault();
             return;
         }
         submissionPending = true;
+        const draftKey = form.querySelector('[name="idempotency_key"]');
+        if (draftKey) draftKey.value = freshUuid();
+        if (!isDrop && document.getElementById('warmup-submission-intent')?.value === 'create_send') {
+            const sendKey = document.getElementById('warmup-send-idempotency-key');
+            if (sendKey) sendKey.value = freshUuid();
+        }
         const submitter = event.submitter || document.getElementById('save-mailer-draft');
         if (submitter) {
             submitter.dataset.originalMarkup ||= submitter.innerHTML;
@@ -1765,8 +1784,6 @@
         event.preventDefault();
         if (!isDrop) {
             byId('warmup-submission-intent').value = 'create_send';
-            const sendKey = byId('warmup-send-idempotency-key');
-            if (sendKey && window.crypto?.randomUUID) sendKey.value = window.crypto.randomUUID();
             form.requestSubmit(byId('save-mailer-draft'));
             return;
         }

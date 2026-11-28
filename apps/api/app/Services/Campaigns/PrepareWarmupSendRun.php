@@ -119,6 +119,21 @@ class PrepareWarmupSendRun
 
         [$run, $created] = DB::transaction(function () use ($workspace, $campaign, $actor, $revision, $idempotencyKey, $fingerprint, $sendType, $recipients, $payload, $scheduledAt, $allowResend): array {
             Campaign::query()->where('workspace_id', $workspace->getKey())->whereKey($campaign->getKey())->lockForUpdate()->firstOrFail();
+            $existing = WarmupSendRun::query()
+                ->where('workspace_id', $workspace->getKey())
+                ->where('idempotency_key', $idempotencyKey)
+                ->lockForUpdate()
+                ->first();
+            if ($existing) {
+                if (! hash_equals((string) $existing->request_fingerprint, $fingerprint)) {
+                    throw ValidationException::withMessages([
+                        'send_idempotency_key' => 'This send request was already submitted with different Warmup data. Submit again to create a new send request.',
+                    ]);
+                }
+
+                return [$existing, false];
+            }
+
             $activeRun = WarmupSendRun::query()
                 ->where('workspace_id', $workspace->getKey())
                 ->where('campaign_id', $campaign->getKey())
@@ -152,13 +167,6 @@ class PrepareWarmupSendRun
                             });
                     })
                     ->exists(), 409, 'This Warmup revision already has send history. Save a new revision before sending again.');
-            }
-
-            $existing = WarmupSendRun::query()->where('workspace_id', $workspace->getKey())->where('idempotency_key', $idempotencyKey)->first();
-            if ($existing) {
-                abort_unless(hash_equals((string) $existing->request_fingerprint, $fingerprint), 409, 'This send key was already used with different Warmup data.');
-
-                return [$existing, false];
             }
 
             $executionOptions = [

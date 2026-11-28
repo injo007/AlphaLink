@@ -1036,15 +1036,15 @@ class WorkspaceMailerOperationsConsoleController extends Controller
         $existing = $workspace->campaigns()->where('idempotency_key', $idempotencyKey)->first();
         if ($existing) {
             $existingRevision = $existing->revisions()->where('revision_number', 1)->first();
-            abort_unless(
-                $existing->created_by === $request->user()->getKey()
+            if (! ($existing->created_by === $request->user()->getKey()
                     && $existing->name === $name
                     && $existing->kind === $kind
                     && $existingRevision !== null
-                    && hash_equals($existingRevision->content_sha256, $contentHash),
-                409,
-                'This draft submission key was already used for different content.'
-            );
+                    && hash_equals($existingRevision->content_sha256, $contentHash))) {
+                throw ValidationException::withMessages([
+                    'idempotency_key' => 'This draft submission was already submitted with different content. Submit again to create a new draft.',
+                ]);
+            }
 
             return redirect()->route($kind === 'drop' ? 'console.drops.drafts.edit' : 'console.warmups.edit', [$workspace->getKey(), $existing->getKey()])
                 ->with('status', 'Draft already saved; no duplicate was created.');
@@ -1145,7 +1145,7 @@ class WorkspaceMailerOperationsConsoleController extends Controller
         $status = 'Warmup saved. Your latest settings are stored; no message was sent.';
 
         DB::transaction(function () use ($request, $workspace, $draft, $content, $sendRun, $intent, $intentData, &$status): void {
-            if ($draft) {
+            if ($draft && $intent !== 'create_send') {
                 $this->updateDraft($request, $workspace, $draft, $content);
                 $savedDraft = $workspace->campaigns()
                     ->with('latestRevision')
@@ -1169,7 +1169,7 @@ class WorkspaceMailerOperationsConsoleController extends Controller
 
             $run = $sendRun->create($workspace, $savedDraft, $request->user(), (string) $intentData['send_idempotency_key']);
             $status = in_array($run->state, ['planned', 'running'], true)
-                ? 'Warmup saved and its latest revision queued for sending. Progress is shown in My Warmups.'
+                ? 'A new Warmup was created from these settings and queued for sending. Progress is shown in My Warmups.'
                 : 'Warmup saved. Review its latest send state in My Warmups.';
         });
 

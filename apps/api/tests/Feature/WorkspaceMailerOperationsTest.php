@@ -133,6 +133,8 @@ class WorkspaceMailerOperationsTest extends TestCase
         $this->assertStringContainsString('href="'.route('clean.console.pmta-admin.index').'"', $warmupComposerHtml);
         $this->assertStringContainsString('TEST CURRENT WARMUP', $warmupComposerHtml);
         $this->assertStringContainsString('CREATE &amp; SEND WARMUP', $warmupComposerHtml);
+        $this->assertStringContainsString('Create a new Warmup from these settings and start it', $warmupComposerHtml);
+        $this->assertStringContainsString('const freshUuid = () =>', $warmupComposerHtml);
         $this->assertStringContainsString('name="submission_intent" value="save"', $warmupComposerHtml);
         $this->assertStringContainsString(route('console.campaigns.manual-test', $workspace->getKey()), $warmupComposerHtml);
         $this->assertStringContainsString('Back to My Warmups', $warmupComposerHtml);
@@ -469,6 +471,95 @@ class WorkspaceMailerOperationsTest extends TestCase
         $this->assertSame(8, $run->execution_options['test_after']);
         $this->assertSame(9, $run->execution_options['bounce_limit']);
         Queue::assertPushedOn('campaign-sends', ProcessWarmupSendRun::class, fn (ProcessWarmupSendRun $job): bool => $job->sendRunId === (string) $run->getKey());
+    }
+
+    public function test_create_and_send_from_an_existing_warmup_clones_settings_and_retries_after_completion(): void
+    {
+        Queue::fake();
+        $fixture = $this->warmupActionFixture();
+        WarmupSendRun::query()->create([
+            'workspace_id' => $fixture['workspace']->getKey(), 'campaign_id' => $fixture['campaign']->getKey(), 'revision_id' => $fixture['revision']->getKey(),
+            'requested_by' => $fixture['owner']->getKey(), 'send_type' => 'delay', 'state' => 'completed',
+            'idempotency_key' => (string) Str::uuid(), 'request_fingerprint' => hash('sha256', 'older completed warmup send'),
+            'recipient_count' => 2, 'next_position' => 3, 'accepted_count' => 2, 'completed_at' => now(), 'execution_options' => [],
+        ]);
+
+        $catalog = \Mockery::mock(AlphaLinkCampaignSendCatalog::class);
+        $catalog->shouldReceive('options')->twice()->andReturn([
+            'sponsors' => [], 'offers' => [], 'isps' => [], 'segments' => [], 'negatives' => [],
+            'servers' => [['id' => $fixture['serverId']]], 'ips' => [['id' => '10']], 'campaign_domains' => [],
+        ]);
+        $catalog->shouldReceive('validateRevisionRouting')->twice()->andReturn([
+            'server_ids' => [$fixture['serverId']], 'ip_ids' => ['10'],
+        ]);
+        $this->app->instance(AlphaLinkCampaignSendCatalog::class, $catalog);
+
+        $draftKey = (string) Str::uuid();
+        $sendKey = (string) Str::uuid();
+        $payload = [
+            'name' => 'Cloned Warmup', 'return_path' => 'reply@example.test',
+            'email_test_addresses_text' => 'qa@example.test',
+            'header' => "Content-Type: text/html\nFrom: sender@example.test\nSubject: Cloned version",
+            'html_body' => '<p>Latest cloned form version</p>',
+            'seed_list_ids' => [WorkspaceSeedList::query()->where('workspace_id', $fixture['workspace']->getKey())->value('id')], 'send_type' => 'delayps',
+            'total_send' => 2, 'fraction_ip' => 3, 'sleep_email' => 600, 'sleep_ip' => 1200,
+            'seed_every' => 7, 'bounce_limit' => 5, 'route_option' => 'ip', 'ip_type' => 'ipv4',
+            'server_ids' => [$fixture['serverId']], 'ip_ids' => ['10'],
+            'idempotency_key' => $draftKey, 'send_idempotency_key' => $sendKey,
+            'source_revision_id' => $fixture['revision']->getKey(), 'submission_intent' => 'create_send',
+        ];
+        $url = route('console.warmups.update', [$fixture['workspace']->getKey(), $fixture['campaign']->getKey()]);
+
+        $this->actingAs($fixture['owner'])->put($url, $payload)
+            ->assertRedirect(route('clean.console.warmups.index'))->assertSessionHasNoErrors();
+
+        $clonedCampaign = Campaign::query()->where('workspace_id', $fixture['workspace']->getKey())->where('idempotency_key', $draftKey)->firstOrFail();
+        $clonedCampaign->load('latestRevision');
+        $this->assertNotSame((string) $fixture['campaign']->getKey(), (string) $clonedCampaign->getKey());
+        $this->assertSame('Cloned Warmup', $clonedCampaign->name);
+        $this->assertSame('<p>Latest cloned form version</p>', $clonedCampaign->latestRevision->payload['html_body']);
+        $this->assertSame('delayps', $clonedCampaign->latestRevision->payload['send_type']);
+        $this->assertSame(600, $clonedCampaign->latestRevision->payload['sleep_email']);
+        $this->assertSame(1200, $clonedCampaign->latestRevision->payload['sleep_ip']);
+        $this->assertSame(1, $fixture['campaign']->revisions()->count());
+
+        $run = WarmupSendRun::query()->where('campaign_id', $clonedCampaign->getKey())->firstOrFail();
+        $this->assertSame($clonedCampaign->latestRevision->getKey(), $run->revision_id);
+        $this->assertSame('planned', $run->state);
+        $run->forceFill(['state' => 'completed', 'accepted_count' => 2, 'next_position' => 3, 'completed_at' => now()])->save();
+
+        $this->actingAs($fixture['owner'])->put($url, $payload)
+            ->assertRedirect(route('clean.console.warmups.index'))->assertSessionHasNoErrors();
+
+        $this->assertSame(2, Campaign::query()->where('workspace_id', $fixture['workspace']->getKey())->where('kind', 'warmup')->count());
+        $this->assertSame(1, WarmupSendRun::query()->where('campaign_id', $clonedCampaign->getKey())->count());
+        Queue::assertPushed(ProcessWarmupSendRun::class, 1);
+    }
+
+    public function test_reused_warmup_creation_key_with_changed_content_returns_validation_instead_of_conflict(): void
+    {
+        $owner = User::factory()->create();
+        $workspace = $this->workspace($owner, 'owner');
+        $catalog = \Mockery::mock(AlphaLinkCampaignSendCatalog::class);
+        $catalog->shouldReceive('options')->twice()->andReturn([
+            'sponsors' => [], 'offers' => [], 'isps' => [], 'segments' => [], 'negatives' => [],
+            'servers' => [], 'ips' => [], 'campaign_domains' => [],
+        ]);
+        $this->app->instance(AlphaLinkCampaignSendCatalog::class, $catalog);
+
+        $payload = [
+            'name' => 'Warmup key recovery', 'header' => 'Content-Type: text/html', 'html_body' => '<p>First version</p>',
+            'send_type' => 'delay', 'idempotency_key' => (string) Str::uuid(),
+        ];
+        $this->actingAs($owner)->post(route('console.warmups.store', $workspace->getKey()), $payload)->assertRedirect();
+
+        $payload['html_body'] = '<p>Changed after browser history restore</p>';
+        $this->actingAs($owner)->from(route('console.warmups.create', $workspace->getKey()))
+            ->post(route('console.warmups.store', $workspace->getKey()), $payload)
+            ->assertRedirect()
+            ->assertSessionHasErrors('idempotency_key');
+
+        $this->assertSame(1, Campaign::query()->where('workspace_id', $workspace->getKey())->where('kind', 'warmup')->count());
     }
 
     public function test_warmup_schedule_queues_the_saved_revision_for_the_selected_time(): void

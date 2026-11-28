@@ -1,8 +1,14 @@
 # AlphaLink development progress
 
 **Updated:** 2026-11-28
-**Active objective:** Fix the live Warmup sender’s RFC 5322 From-header failure — E-CAMP-183.
-**Current implementation status:** Warmup live sends now normalize headers and body line endings to CRLF, keep exactly one syntactically valid `From` field before the header/body boundary, and retain valid sender display names. PHP lint and `git diff --check` pass. Pint cannot start because host PHP 8.3.6 lacks XML; tests, authenticated app checks, and a real send were not run. The exact bytes received by Gmail remain unavailable, so the source-level diagnosis is an evidence-backed inference. The raw Gmail message is unavailable, and no authenticated app check or real send ran; keep this fix in TESTING.
+**Active objective:** Make Warmup send exactly the saved Total Send by cycling the selected seed pool — E-CAMP-184.
+**Current implementation status:** Warmup run planning cycles the ordered distinct valid seed pool after Start From and writes exactly the saved Total Send count into the recipient ledger; repeated address hashes are allowed while positions remain unique. The focused PHP 8.5.12 synthetic route/worker regression passes (1 test / 41 assertions; one warning). No authenticated app session or live send was used; keep Warmup TESTING.
+
+### Exact Warmup Total Send — E-CAMP-184 (2026-11-28)
+
+Warmup send preparation previously stopped after collecting each distinct valid seed address once, so a Total Send larger than the selected recipient pool silently produced a shorter run. It now builds the ordered unique pool after Start From, cycles that pool in order until the saved Total Send count is reached, and records exactly that count in run options, run totals, and position-keyed recipient rows. Repeated addresses are permitted within a run; recipient positions remain unique and the address hash remains indexed for lookups.
+
+A focused PHP 8.5.12 synthetic regression verifies five sequential ledger positions and five accepted fake-transport sends from a two-address post-offset pool (1 test / 41 assertions; one PHPUnit warning). No live email or authenticated app session was used. This is an AlphaLink BUG fix; DMS duplicate/cycling semantics remain UNKNOWN. Keep Warmup TESTING and DMS-WARMUP-001 INVESTIGATING.
 
 ### Live Warmup RFC 5322 From header — E-CAMP-183 (2026-11-28)
 

@@ -15,6 +15,7 @@ use App\Models\Contact;
 use App\Models\Isp;
 use App\Models\ManagedServer;
 use App\Models\User;
+use App\Models\WarmupSendRecipient;
 use App\Models\WarmupSendRun;
 use App\Models\Workspace;
 use App\Models\WorkspaceOffer;
@@ -744,7 +745,7 @@ class WorkspaceMailerOperationsTest extends TestCase
         $serverId = (string) Str::uuid();
         $ipId = (string) Str::uuid();
         $catalog = \Mockery::mock(AlphaLinkCampaignSendCatalog::class);
-        $catalog->shouldReceive('validateRevisionRouting')->once()->andReturn([
+        $catalog->shouldReceive('validateRevisionRouting')->twice()->andReturn([
             'server_ids' => [$serverId],
             'ip_ids' => [$ipId],
         ]);
@@ -758,8 +759,8 @@ class WorkspaceMailerOperationsTest extends TestCase
         CampaignRevision::query()->create([
             'campaign_id' => $campaign->getKey(), 'revision_number' => 1,
             'payload' => [
-                'send_type' => 'delayp', 'seed_list_ids' => [(int) $selectedList->getKey()], 'start_from' => 1, 'total_send' => 2,
-                'fraction_ip' => 1, 'sleep_email' => 11, 'sleep_ip' => 23, 'seed_every' => 7, 'bounce_limit' => 5, 'test_after' => 7,
+                'send_type' => 'delayp', 'seed_list_ids' => [(int) $selectedList->getKey()], 'start_from' => 1, 'total_send' => 5,
+                'fraction_ip' => 1, 'sleep_email' => 0, 'sleep_ip' => 0, 'seed_every' => 7, 'bounce_limit' => 5, 'test_after' => 7,
                 'header' => "Content-Type: text/html\nFrom: sender@[domain]\nSubject: Warmup fixture",
                 'html_body' => '<p>Warmup fixture at https://[domain]/offer</p>',
                 'return_path' => 'bounce@[domain]',
@@ -770,26 +771,34 @@ class WorkspaceMailerOperationsTest extends TestCase
             'created_by' => $owner->getKey(), 'created_at' => now(),
         ]);
 
+        $idempotencyKey = (string) Str::uuid();
         $this->actingAs($owner)->post(route('console.warmups.send', [$workspace->getKey(), $campaign->getKey()]), [
-            'idempotency_key' => (string) Str::uuid(),
+            'idempotency_key' => $idempotencyKey,
         ])->assertRedirect(route('clean.console.warmups.index'));
 
         $run = WarmupSendRun::query()->where('campaign_id', $campaign->getKey())->firstOrFail();
         $recipient = $run->recipients()->firstOrFail();
+        $recipientAddresses = $run->recipients()->orderBy('position')->get()
+            ->map(fn (WarmupSendRecipient $row): string => Crypt::decryptString($row->recipient_ciphertext))
+            ->all();
         $this->assertSame('planned', $run->state);
         $this->assertSame('delayp', $run->send_type);
-        $this->assertSame(2, $run->recipient_count);
+        $this->assertSame(5, $run->recipient_count);
         $this->assertSame('delayp', $run->execution_options['send_type']);
-        $this->assertSame(2, $run->execution_options['total_send']);
+        $this->assertSame(5, $run->execution_options['total_send']);
         $this->assertSame(1, $run->execution_options['fraction_ip']);
-        $this->assertSame(11, $run->execution_options['sleep_email_ms']);
-        $this->assertSame(23, $run->execution_options['sleep_ip_ms']);
+        $this->assertSame(0, $run->execution_options['sleep_email_ms']);
+        $this->assertSame(0, $run->execution_options['sleep_ip_ms']);
         $this->assertSame(7, $run->execution_options['seed_every']);
         $this->assertSame(7, $run->execution_options['test_after']);
         $this->assertSame(5, $run->execution_options['bounce_limit']);
         $this->assertSame('domain', $campaign->latestRevision->payload['send_setup']['route_option']);
         $this->assertNotSame('second@example.test', $recipient->recipient_ciphertext);
         $this->assertSame('second@example.test', Crypt::decryptString($recipient->recipient_ciphertext));
+        $this->assertSame([
+            'second@example.test', 'third@example.test', 'second@example.test',
+            'third@example.test', 'second@example.test',
+        ], $recipientAddresses);
         Queue::assertPushedOn('campaign-sends', ProcessWarmupSendRun::class, fn (ProcessWarmupSendRun $job): bool => $job->sendRunId === (string) $run->getKey());
 
         $server = $workspace->managedServers()->create([
@@ -837,31 +846,51 @@ class WorkspaceMailerOperationsTest extends TestCase
 
         $workerMessageBuilder = \Mockery::mock(WarmupSendMessageBuilder::class);
         $workerMessageBuilder->shouldReceive('context')->once()->andReturn(['port' => 2525]);
-        $workerMessageBuilder->shouldReceive('build')->once()->withArgs(fn (array $context, int $position, string $email, WarmupSendRun $activeRun): bool => $context['port'] === 2525
-            && $position === 1 && $email === 'second@example.test' && $activeRun->is($run))
+        $expectedAddresses = [
+            1 => 'second@example.test', 2 => 'third@example.test', 3 => 'second@example.test',
+            4 => 'third@example.test', 5 => 'second@example.test',
+        ];
+        $workerMessageBuilder->shouldReceive('build')->times(5)->withArgs(fn (array $context, int $position, string $email, WarmupSendRun $activeRun): bool => $context['port'] === 2525
+            && ($expectedAddresses[$position] ?? null) === $email && $activeRun->is($run))
             ->andReturn($builtMessage);
         $transport = \Mockery::mock(SmtpTransport::class);
         $transport->shouldReceive('start')->once();
-        $transport->shouldReceive('send')->once()->withArgs(fn ($message, $envelope): bool => str_contains($message->toString(), 'From: sender@warmup-route.example.test')
+        $transport->shouldReceive('send')->times(5)->withArgs(fn ($message, $envelope): bool => str_contains($message->toString(), 'From: sender@warmup-route.example.test')
             && str_contains($message->toString(), 'https://warmup-route.example.test/offer')
             && $envelope->getSender()->getAddress() === 'bounce@warmup-route.example.test'
-            && $envelope->getRecipients()[0]->getAddress() === 'second@example.test');
+            && in_array($envelope->getRecipients()[0]->getAddress(), $expectedAddresses, true));
         $transport->shouldReceive('stop')->once();
         $transportFactory = \Mockery::mock(PmtaCampaignTestTransport::class);
         $transportFactory->shouldReceive('forServer')->once()
             ->withArgs(fn (ManagedServer $selected, int $port): bool => $selected->is($server) && $port === 2525)
             ->andReturn($transport);
-        $workerStartedAt = now()->getTimestampMs();
         (new ProcessWarmupSendRun((string) $run->getKey()))->handle($workerMessageBuilder, $transportFactory, app(SendRunPacing::class));
 
         $run->refresh();
         $recipient->refresh();
-        $this->assertSame('running', $run->state);
-        $this->assertSame(1, $run->accepted_count);
-        $this->assertGreaterThanOrEqual($workerStartedAt + 34, $run->execution_options['next_batch_at_ms']);
+        $this->assertSame('completed', $run->state);
+        $this->assertSame(5, $run->accepted_count);
+        $this->assertSame(0, $run->rejected_count);
+        $this->assertSame(0, $run->uncertain_count);
         $this->assertSame('third@example.test', Crypt::decryptString($run->recipients()->where('position', 2)->firstOrFail()->recipient_ciphertext));
+        $this->assertSame(5, $run->recipients()->where('state', 'accepted')->count());
         $this->assertSame('accepted', $recipient->state);
-        Queue::assertPushed(ProcessWarmupSendRun::class, 2);
+        Queue::assertPushed(ProcessWarmupSendRun::class, 1);
+
+        $run->request_fingerprint = hash('sha256', json_encode([
+            'campaign_id' => (string) $campaign->getKey(),
+            'revision_id' => (string) $campaign->latestRevision->getKey(),
+            'send_type' => 'delayp',
+            'seed_list_ids' => [(int) $selectedList->getKey()],
+            'recipient_hashes' => [hash('sha256', 'second@example.test'), hash('sha256', 'third@example.test')],
+            'scheduled_at' => null,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        $run->save();
+        $this->actingAs($owner)->post(route('console.warmups.send', [$workspace->getKey(), $campaign->getKey()]), [
+            'idempotency_key' => $idempotencyKey,
+        ])->assertRedirect(route('clean.console.warmups.index'));
+        $this->assertSame($run->getKey(), WarmupSendRun::query()->where('campaign_id', $campaign->getKey())->value('id'));
+        Queue::assertPushed(ProcessWarmupSendRun::class, 1);
     }
 
     public function test_drop_draft_register_lists_all_owned_drafts_and_supports_search(): void

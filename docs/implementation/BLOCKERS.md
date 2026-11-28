@@ -3,6 +3,10 @@
 > **Archived blocker log.** Entries below are chronological engineering notes. Use the root AlphaLink progress file for current status.
 
 
+## 2026-11-28 Exact Warmup Total Send — E-CAMP-184
+
+The Warmup planner previously stored only the selected seed list's distinct valid addresses when that pool was smaller than Total Send. It now cycles the ordered post-Start-From pool and snapshots exactly Total Send rows. The database permits duplicate address hashes within one run while retaining unique send-run positions and a non-unique hash lookup index. The focused synthetic route/worker test verifies five ordered ledger rows and five accepted fake-transport sends from two addresses (1 test / 41 assertions; one warning). No live send or authenticated app check ran. Keep this AlphaLink fix TESTING; DMS sender/cycling parity remains INVESTIGATING.
+
 ## 2026-11-28 Live Warmup RFC 5322 From header — E-CAMP-183
 
 Queued Warmup sends now preserve valid From display names, remove blank separators from the header-only template, serialize header and body lines with CRLF, and reject a generated message unless it has exactly one valid From field. PHP lint and diff checks pass; Pint cannot start because host PHP lacks XML. No tests or real send were run, and the exact message bytes at Gmail are unavailable, so the source diagnosis is an inference. Keep this AlphaLink slice TESTING and historical DMS-WARMUP-001 INVESTIGATING.

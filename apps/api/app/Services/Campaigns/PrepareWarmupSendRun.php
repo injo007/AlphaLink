@@ -60,10 +60,10 @@ class PrepareWarmupSendRun
         if ($totalSend < 1) {
             throw ValidationException::withMessages(['total_send' => 'Warmup Total Send must be at least 1.']);
         }
-        $recipients = [];
+        $recipientPool = [];
         $seen = [];
         $skipped = 0;
-        $limit = $totalSend > 0 ? $totalSend : PHP_INT_MAX;
+        $poolLimit = $totalSend;
         WorkspaceSeedEmail::query()
             ->whereIn('workspace_seed_list_id', $seedListIds)
             ->whereHas('seedList', function ($query) use ($workspace, $actor, $role): void {
@@ -72,7 +72,7 @@ class PrepareWarmupSendRun
                     ->when($role === 'operator', fn ($owned) => $owned->where('user_id', $actor->getKey()));
             })
             ->orderBy('id')
-            ->chunkById(1000, function ($rows) use (&$recipients, &$seen, &$skipped, $startFrom, $limit): bool {
+            ->chunkById(1000, function ($rows) use (&$recipientPool, &$seen, &$skipped, $startFrom, $poolLimit): bool {
                 foreach ($rows as $row) {
                     $email = mb_strtolower(trim((string) $row->email));
                     if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
@@ -88,17 +88,17 @@ class PrepareWarmupSendRun
 
                         continue;
                     }
-                    if (count($recipients) >= $limit) {
+                    $recipientPool[] = ['email' => $email, 'hash' => $hash];
+                    if (count($recipientPool) >= $poolLimit) {
                         return false;
                     }
-                    $recipients[] = ['email' => $email, 'hash' => $hash];
                 }
 
-                return count($recipients) < $limit;
+                return true;
             });
 
-        if ($recipients === []) {
-            throw ValidationException::withMessages(['seed_list_ids' => 'The selected seed lists have no valid recipients remaining after Start From and Total Send are applied.']);
+        if ($recipientPool === []) {
+            throw ValidationException::withMessages(['seed_list_ids' => 'The selected seed lists have no valid recipients remaining after Start From is applied.']);
         }
         if ($idempotencyKey === '' || strlen($idempotencyKey) > 128) {
             throw ValidationException::withMessages(['idempotency_key' => 'A valid Warmup send key is required.']);
@@ -113,11 +113,20 @@ class PrepareWarmupSendRun
             'revision_id' => (string) $revision->getKey(),
             'send_type' => $sendType,
             'seed_list_ids' => $seedListIds,
-            'recipient_hashes' => array_column($recipients, 'hash'),
+            'recipient_pool_sha256' => hash('sha256', implode("\n", array_column($recipientPool, 'hash'))),
+            'total_send' => $totalSend,
+            'scheduled_at' => $scheduledAt?->toIso8601String(),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        $legacyFingerprint = hash('sha256', json_encode([
+            'campaign_id' => (string) $campaign->getKey(),
+            'revision_id' => (string) $revision->getKey(),
+            'send_type' => $sendType,
+            'seed_list_ids' => $seedListIds,
+            'recipient_hashes' => array_column($recipientPool, 'hash'),
             'scheduled_at' => $scheduledAt?->toIso8601String(),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
-        [$run, $created] = DB::transaction(function () use ($workspace, $campaign, $actor, $revision, $idempotencyKey, $fingerprint, $sendType, $recipients, $payload, $scheduledAt, $allowResend): array {
+        [$run, $created] = DB::transaction(function () use ($workspace, $campaign, $actor, $revision, $idempotencyKey, $fingerprint, $legacyFingerprint, $sendType, $recipientPool, $totalSend, $payload, $scheduledAt, $allowResend): array {
             Campaign::query()->where('workspace_id', $workspace->getKey())->whereKey($campaign->getKey())->lockForUpdate()->firstOrFail();
             $existing = WarmupSendRun::query()
                 ->where('workspace_id', $workspace->getKey())
@@ -125,7 +134,8 @@ class PrepareWarmupSendRun
                 ->lockForUpdate()
                 ->first();
             if ($existing) {
-                if (! hash_equals((string) $existing->request_fingerprint, $fingerprint)) {
+                if (! hash_equals((string) $existing->request_fingerprint, $fingerprint)
+                    && ! hash_equals((string) $existing->request_fingerprint, $legacyFingerprint)) {
                     throw ValidationException::withMessages([
                         'send_idempotency_key' => 'This send request was already submitted with different Warmup data. Submit again to create a new send request.',
                     ]);
@@ -172,7 +182,7 @@ class PrepareWarmupSendRun
             $executionOptions = [
                 'start_from' => (int) ($payload['start_from'] ?? 0),
                 'send_type' => $sendType,
-                'total_send' => count($recipients),
+                'total_send' => $totalSend,
                 'sleep_email_ms' => max(0, (int) ($payload['sleep_email'] ?? 0)),
                 'sleep_ip_ms' => max(0, (int) ($payload['sleep_ip'] ?? 0)),
                 'fraction_ip' => max(1, (int) ($payload['fraction_ip'] ?? 1)),
@@ -195,17 +205,20 @@ class PrepareWarmupSendRun
                 'idempotency_key' => $idempotencyKey,
                 'request_fingerprint' => $fingerprint,
                 'execution_options' => $executionOptions,
-                'recipient_count' => count($recipients),
+                'recipient_count' => $totalSend,
                 'next_position' => 1,
             ]);
 
-            foreach (array_chunk($recipients, 500) as $chunkIndex => $chunk) {
+            $poolCount = count($recipientPool);
+            for ($position = 1; $position <= $totalSend;) {
                 $rows = [];
-                foreach ($chunk as $offset => $recipient) {
+                $chunkSize = min(500, $totalSend - $position + 1);
+                for ($offset = 0; $offset < $chunkSize; $offset++) {
+                    $recipient = $recipientPool[($position + $offset - 1) % $poolCount];
                     $rows[] = [
                         'workspace_id' => $workspace->getKey(),
                         'send_run_id' => $run->getKey(),
-                        'position' => ($chunkIndex * 500) + $offset + 1,
+                        'position' => $position + $offset,
                         'recipient_ciphertext' => Crypt::encryptString($recipient['email']),
                         'recipient_sha256' => $recipient['hash'],
                         'state' => 'pending',
@@ -214,6 +227,7 @@ class PrepareWarmupSendRun
                     ];
                 }
                 DB::table('warmup_send_recipients')->insert($rows);
+                $position += $chunkSize;
             }
 
             AuditEvent::query()->create([
@@ -225,7 +239,7 @@ class PrepareWarmupSendRun
                 'properties' => [
                     'campaign_id' => (string) $campaign->getKey(),
                     'revision_id' => (string) $revision->getKey(),
-                    'recipient_count' => count($recipients),
+                    'recipient_count' => $totalSend,
                     'send_type' => $sendType,
                 ],
                 'occurred_at' => now(),

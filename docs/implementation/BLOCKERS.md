@@ -1,3 +1,7 @@
+## 2026-11-28 Shared Warmup MIME serialization — E-CAMP-185
+
+Test and queued Warmup Send now serialize through one helper. It repairs bare multipart boundary lines, removes empty lines between MIME part headers, normalizes line endings and preserves the HTML body. Synthetic serializer and worker checks pass (2 tests / 45 assertions; two warnings). The adjacent test-route case stops at a synthetic route with no verified tracking HTTPS hostname (422) before transport. No production login or real message send occurred; actual mailbox delivery remains unverified. Keep AlphaLink Warmup TESTING and historic DMS-WARMUP-001 INVESTIGATING.
+
 # Archived parity blocker log
 
 > **Archived blocker log.** Entries below are chronological engineering notes. Use the root AlphaLink progress file for current status.

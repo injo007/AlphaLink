@@ -32,6 +32,7 @@ use App\Services\Campaigns\AlphaLinkCampaignRecipientSnapshotBuilder;
 use App\Services\Campaigns\AlphaLinkCampaignSendCatalog;
 use App\Services\Campaigns\AlphaLinkCampaignTagRenderer;
 use App\Services\Campaigns\AlphaLinkPmtaAdminRestart;
+use App\Services\Campaigns\CampaignMimeMessageSerializer;
 use App\Services\Campaigns\CampaignPersonalizationTags;
 use App\Services\Campaigns\CampaignRedirectUrlPolicy;
 use App\Services\Campaigns\CampaignSendTypeCatalog;
@@ -67,7 +68,6 @@ use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
-use Symfony\Component\Mime\RawMessage;
 use Throwable;
 
 class WorkspaceConsoleController extends Controller
@@ -1588,6 +1588,7 @@ class WorkspaceConsoleController extends Controller
         CampaignRedirectUrlPolicy $redirectUrlPolicy,
         AlphaLinkBulkInstallVmtaPlanner $vmtaPlanner,
         PmtaRemoteConfiguration $pmtaRemote,
+        CampaignMimeMessageSerializer $messageSerializer,
     ): RedirectResponse|JsonResponse {
         $workspace = $this->workspaceFor($request->user(), $workspace);
         $this->authorizeRole($workspace, self::CAMPAIGN_ROLES);
@@ -1646,7 +1647,7 @@ class WorkspaceConsoleController extends Controller
                 : data_get($sendSetup, 'send_type', $payload['send_type'] ?? $data['send_type'] ?? 'delay')],
         ]);
 
-        return $this->sendCampaignManualTest($request, (string) $workspace->getKey(), $catalog, $transportFactory, $tagRenderer, $personalizationTags, $redirectUrlPolicy, $vmtaPlanner, $pmtaRemote);
+        return $this->sendCampaignManualTest($request, (string) $workspace->getKey(), $catalog, $transportFactory, $tagRenderer, $personalizationTags, $redirectUrlPolicy, $vmtaPlanner, $pmtaRemote, $messageSerializer);
     }
 
     public function sendCampaignManualTest(
@@ -1659,6 +1660,7 @@ class WorkspaceConsoleController extends Controller
         CampaignRedirectUrlPolicy $redirectUrlPolicy,
         AlphaLinkBulkInstallVmtaPlanner $vmtaPlanner,
         PmtaRemoteConfiguration $pmtaRemote,
+        CampaignMimeMessageSerializer $messageSerializer,
     ): RedirectResponse|JsonResponse {
         $workspace = $this->workspaceFor($request->user(), $workspace);
         $this->authorizeRole($workspace, self::CAMPAIGN_ROLES);
@@ -2193,7 +2195,7 @@ class WorkspaceConsoleController extends Controller
                     $transport = $transportFactory->forServer($server, $port);
                     $transport->start();
                     $connected = true;
-                    $raw = new RawMessage($rendered['header']."\r\n\r\n".$rendered['body']);
+                    $raw = $messageSerializer->serialize($rendered['header'], $rendered['body']);
                     $envelope = new Envelope(new Address($rendered['envelope_from']), [new Address($recipient)]);
                     (new SymfonyMailer($transport))->send($raw, $envelope);
                     $acceptedCount++;

@@ -22,6 +22,7 @@ use App\Models\WorkspaceOffer;
 use App\Models\WorkspaceSeedList;
 use App\Models\WorkspaceSponsor;
 use App\Services\Campaigns\AlphaLinkCampaignSendCatalog;
+use App\Services\Campaigns\CampaignMimeMessageSerializer;
 use App\Services\Campaigns\PmtaCampaignTestTransport;
 use App\Services\Campaigns\SendRunPacing;
 use App\Services\Campaigns\WarmupSendMessageBuilder;
@@ -38,6 +39,20 @@ use Tests\TestCase;
 class WorkspaceMailerOperationsTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_campaign_mime_serializer_repairs_multipart_headers_without_changing_html(): void
+    {
+        $boundary = '----=_mimepart_fixture';
+        $header = "MIME-Version: 1.0\nContent-Type: multipart/alternative; boundary=\"{$boundary}\"\n\nFrom: sender@example.test\nSubject: MIME fixture";
+        $body = "{$boundary}\n\nContent-Type: text/html; charset=UTF-8\n\nContent-Transfer-Encoding: 7bit\n\n<html><body>Exact body</body></html>\n{$boundary}--";
+
+        $serialized = app(CampaignMimeMessageSerializer::class)->serialize($header, $body)->toString();
+
+        $this->assertStringContainsString("Subject: MIME fixture\r\n\r\n", $serialized);
+        $this->assertStringContainsString("\r\n--{$boundary}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n<html><body>Exact body</body></html>\r\n--{$boundary}--", $serialized);
+        $this->assertStringNotContainsString("Content-Type: text/html; charset=UTF-8\r\n\r\nContent-Transfer-Encoding", $serialized);
+        $this->assertStringNotContainsString("{$boundary}\r\n\r\nContent-Type", $serialized);
+    }
 
     public function test_warmup_composer_offers_sending_domain_delivery(): void
     {
@@ -844,6 +859,9 @@ class WorkspaceMailerOperationsTest extends TestCase
             $this->assertArrayHasKey('header', $exception->errors());
         }
 
+        $mimeBoundary = '----=_warmup_worker_fixture';
+        $builtMessage['header'] = "MIME-Version: 1.0\nContent-Type: multipart/alternative; boundary=\"{$mimeBoundary}\"\nFrom: sender@warmup-route.example.test\nSubject: Warmup fixture";
+        $builtMessage['body'] = "{$mimeBoundary}\n\nContent-Type: text/html; charset=UTF-8\n\nContent-Transfer-Encoding: 7bit\n\n<html><body>https://warmup-route.example.test/offer</body></html>\n{$mimeBoundary}--";
         $workerMessageBuilder = \Mockery::mock(WarmupSendMessageBuilder::class);
         $workerMessageBuilder->shouldReceive('context')->once()->andReturn(['port' => 2525]);
         $expectedAddresses = [
@@ -857,6 +875,8 @@ class WorkspaceMailerOperationsTest extends TestCase
         $transport->shouldReceive('start')->once();
         $transport->shouldReceive('send')->times(5)->withArgs(fn ($message, $envelope): bool => str_contains($message->toString(), 'From: sender@warmup-route.example.test')
             && str_contains($message->toString(), 'https://warmup-route.example.test/offer')
+            && str_contains($message->toString(), "--{$mimeBoundary}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n<html><body>https://warmup-route.example.test/offer</body></html>")
+            && ! str_contains($message->toString(), "Content-Type: text/html; charset=UTF-8\r\n\r\nContent-Transfer-Encoding")
             && $envelope->getSender()->getAddress() === 'bounce@warmup-route.example.test'
             && in_array($envelope->getRecipients()[0]->getAddress(), $expectedAddresses, true));
         $transport->shouldReceive('stop')->once();
@@ -864,7 +884,12 @@ class WorkspaceMailerOperationsTest extends TestCase
         $transportFactory->shouldReceive('forServer')->once()
             ->withArgs(fn (ManagedServer $selected, int $port): bool => $selected->is($server) && $port === 2525)
             ->andReturn($transport);
-        (new ProcessWarmupSendRun((string) $run->getKey()))->handle($workerMessageBuilder, $transportFactory, app(SendRunPacing::class));
+        (new ProcessWarmupSendRun((string) $run->getKey()))->handle(
+            $workerMessageBuilder,
+            app(CampaignMimeMessageSerializer::class),
+            $transportFactory,
+            app(SendRunPacing::class),
+        );
 
         $run->refresh();
         $recipient->refresh();

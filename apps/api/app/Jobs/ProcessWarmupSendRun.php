@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\WarmupSendRecipient;
 use App\Models\WarmupSendRun;
 use App\Models\Workspace;
+use App\Services\Campaigns\CampaignMimeMessageSerializer;
 use App\Services\Campaigns\PmtaCampaignTestTransport;
 use App\Services\Campaigns\SendRunPacing;
 use App\Services\Campaigns\WarmupSendMessageBuilder;
@@ -24,7 +25,6 @@ use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\Mailer as SymfonyMailer;
 use Symfony\Component\Mime\Address;
-use Symfony\Component\Mime\RawMessage;
 use Throwable;
 
 class ProcessWarmupSendRun implements ShouldQueue
@@ -40,7 +40,7 @@ class ProcessWarmupSendRun implements ShouldQueue
         $this->onQueue('campaign-sends');
     }
 
-    public function handle(WarmupSendMessageBuilder $messageBuilder, PmtaCampaignTestTransport $transportFactory, SendRunPacing $pacing): void
+    public function handle(WarmupSendMessageBuilder $messageBuilder, CampaignMimeMessageSerializer $messageSerializer, PmtaCampaignTestTransport $transportFactory, SendRunPacing $pacing): void
     {
         $lock = Cache::lock('warmup-send-run:'.$this->sendRunId, 660);
         if (! $lock->get()) {
@@ -115,7 +115,7 @@ class ProcessWarmupSendRun implements ShouldQueue
                         $transports[$serverId] = $transportFactory->forServer($message['server'], (int) $context['port']);
                         $transports[$serverId]->start();
                     }
-                    $raw = new RawMessage($message['header']."\r\n\r\n".$message['body']);
+                    $raw = $messageSerializer->serialize($message['header'], $message['body']);
                     $envelope = new Envelope(new Address($message['envelope_from']), [new Address($recipient)]);
                     (new SymfonyMailer($transports[$serverId]))->send($raw, $envelope);
                     $outcome = 'accepted';

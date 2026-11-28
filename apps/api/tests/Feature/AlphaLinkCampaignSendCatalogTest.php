@@ -3661,6 +3661,12 @@ class AlphaLinkCampaignSendCatalogTest extends TestCase
         $owner = User::factory()->create();
         $workspace = $this->workspace($owner, 'owner');
         $server = $this->server($workspace, $owner, '203.0.113.96');
+        $server->install_parameters = [
+            'tracking' => true,
+            'tracking_https_ready' => true,
+            'tracking_host' => 'track.draft-tests.example.test',
+        ];
+        $server->save();
         $domain = SendingDomain::query()->create([
             'workspace_id' => $workspace->getKey(),
             'name' => 'draft-tests.example.test',
@@ -3696,9 +3702,13 @@ class AlphaLinkCampaignSendCatalogTest extends TestCase
         $transport->shouldReceive('send')->twice()->withArgs(function ($message, $envelope) use (&$sentRecipients): bool {
             $recipient = $envelope->getRecipients()[0]->getAddress();
             $sentRecipients[] = $recipient;
+            $rawMessage = $message->toString();
 
-            return str_contains($message->toString(), 'Subject: Saved draft test')
-                && str_contains($message->toString(), '<p>Saved draft test body</p>')
+            return str_contains($rawMessage, 'Subject: Saved draft test')
+                && str_contains($rawMessage, '<p>Saved draft test body</p>')
+                && ($recipient !== 'warmup-qa@example.test'
+                    || (str_contains($rawMessage, "------=_warmup_test_fixture\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n<p>Saved draft test body</p>")
+                        && ! str_contains($rawMessage, "Content-Type: text/html; charset=UTF-8\r\n\r\nContent-Transfer-Encoding")))
                 && $recipient === $envelope->getRecipients()[0]->getAddress();
         });
         $transport->shouldReceive('stop')->twice();
@@ -3728,8 +3738,12 @@ class AlphaLinkCampaignSendCatalogTest extends TestCase
                     'email_test_addresses' => [$fixture['recipient']],
                     'send_type' => $fixture['kind'] === 'warmup' ? $fixture['send_type'] : null,
                     'return_path' => 'return@draft-tests.example.test',
-                    'header' => "MIME-Version: 1.0\nContent-Type: text/html\nTo: [to]\nFrom: test@draft-tests.example.test\nSubject: Saved draft test\nDate: [date]",
-                    'html_body' => '<p>Saved draft test body</p>',
+                    'header' => $fixture['kind'] === 'warmup'
+                        ? "MIME-Version: 1.0\nContent-Type: multipart/alternative; boundary=\"----=_warmup_test_fixture\"\nTo: [to]\nFrom: test@draft-tests.example.test\nSubject: Saved draft test\nDate: [date]"
+                        : "MIME-Version: 1.0\nContent-Type: text/html\nTo: [to]\nFrom: test@draft-tests.example.test\nSubject: Saved draft test\nDate: [date]",
+                    'html_body' => $fixture['kind'] === 'warmup'
+                        ? "----=_warmup_test_fixture\n\nContent-Type: text/html; charset=UTF-8\n\nContent-Transfer-Encoding: 7bit\n\n<p>Saved draft test body</p>\n----=_warmup_test_fixture--"
+                        : '<p>Saved draft test body</p>',
                     'send_setup' => [
                         'server_ids' => [(string) $server->getKey()],
                         'route_option' => 'ip',

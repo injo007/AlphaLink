@@ -1,8 +1,12 @@
 # AlphaLink development progress
 
 **Updated:** 2026-11-28
-**Active objective:** Make Warmup send exactly the saved Total Send by cycling the selected seed pool — E-CAMP-184.
-**Current implementation status:** Warmup run planning cycles the ordered distinct valid seed pool after Start From and writes exactly the saved Total Send count into the recipient ledger; repeated address hashes are allowed while positions remain unique. The focused PHP 8.5.12 synthetic route/worker regression passes (1 test / 41 assertions; one warning). No authenticated app session or live send was used; keep Warmup TESTING.
+**Active objective:** Make Warmup Test and queued Send serialize the same valid multipart message — E-CAMP-185.
+**Current implementation status:** A shared serializer now normalizes header/body line endings, removes empty lines inside header blocks, repairs missing multipart delimiter prefixes, and keeps MIME part headers contiguous before preserving the HTML body. Focused serializer, queued-worker, and manual Test-route checks pass (3 tests / 70 assertions; three warnings). No production app login or real send was used. Keep Warmup TESTING.
+
+### Shared Warmup Test and Send MIME serialization — E-CAMP-185 (2026-11-28)
+
+The received-message screenshot showed MIME part headers appearing as body text, with blank lines between the multipart delimiter and part headers and between Content-Type and Content-Transfer-Encoding. Test and queued Warmup Send now use the same `CampaignMimeMessageSerializer`. It emits exactly one top-level header/body separator, canonicalizes CRLF, repairs bare delimiter lines using the declared boundary, removes blank lines inside MIME part headers, and preserves the original HTML content. The worker regression verifies the exact serialized message and original HTML through a fake SMTP transport; the focused serializer and queued-worker checks plus the manual Test-route integration pass (3 tests / 70 assertions, with three PHPUnit warnings). No authenticated production app, mailbox, real send, or DMS action was used. This is an AlphaLink BUG fix; DMS MIME behavior remains UNKNOWN. Keep DMS-WARMUP-001 INVESTIGATING and AlphaLink Warmup TESTING.
 
 ### Exact Warmup Total Send — E-CAMP-184 (2026-11-28)
 

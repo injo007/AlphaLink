@@ -3,6 +3,10 @@
 > **Archived blocker log.** Entries below are chronological engineering notes. Use the root AlphaLink progress file for current status.
 
 
+## 2026-11-28 Live Warmup RFC 5322 From header — E-CAMP-183
+
+Queued Warmup sends now preserve valid From display names, remove blank separators from the header-only template, serialize header and body lines with CRLF, and reject a generated message unless it has exactly one valid From field. PHP lint and diff checks pass; Pint cannot start because host PHP lacks XML. No tests or real send were run, and the exact message bytes at Gmail are unavailable, so the source diagnosis is an inference. Keep this AlphaLink slice TESTING and historical DMS-WARMUP-001 INVESTIGATING.
+
 ## 2026-11-28 Warmup row actions, Email Test addition, and Campaign register width — E-CAMP-179
 
 Warmup resend, one-time schedule, PMTA Admin navigation, and reversible archive/restore now have routes and UI actions. Scheduled and resent runs snapshot the latest saved revision; archive retains revisions/send history and rejects active runs. The Email Test plus button opens a save dialog, deduplicates per-user saved addresses, refreshes the list and appends the new address to the current composer. My Campaigns can hide its analytics/activity aside so the register expands. Synthetic PHP tests pass 9 / 152 with warning markers; Campaign composer Node tests pass 10/10; Pint, Blade cache, route registration and diff checks pass. No authenticated app check or real email send was performed. DMS resend and schedule behavior remains UNKNOWN; keep DMS-WARMUP-001 INVESTIGATING and this AlphaLink slice TESTING.

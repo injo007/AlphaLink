@@ -1,8 +1,12 @@
 # AlphaLink development progress
 
 **Updated:** 2026-11-28
-**Active objective:** Fix the Create & Send Warmup 409 by creating a new Warmup from the current form and keeping retries idempotent — E-CAMP-181.
-**Current implementation status:** Create & Send from an existing Warmup now creates a separate campaign from the submitted form values. Exact retries return the prior run even after it completes; draft and send key mismatches return form validation instead of a raw 409. Focused PHP 8.5 tests pass (4 tests / 63 assertions, with PHPUnit warning markers), targeted Pint passes, Blade views cache, and `git diff --check` passes. No authenticated app check, real Warmup send, or DMS access occurred. Push/deploy is pending because the repository-root `.env` required by the deployment instructions is absent.
+**Active objective:** Fix the live Warmup sender’s RFC 5322 From-header failure — E-CAMP-183.
+**Current implementation status:** Warmup live sends now normalize headers and body line endings to CRLF, keep exactly one syntactically valid `From` field before the header/body boundary, and retain valid sender display names. PHP lint and `git diff --check` pass. Pint cannot start because host PHP 8.3.6 lacks XML; tests, authenticated app checks, and a real send were not run. The exact bytes received by Gmail remain unavailable, so the source-level diagnosis is an evidence-backed inference. The raw Gmail message is unavailable, and no authenticated app check or real send ran; keep this fix in TESTING.
+
+### Live Warmup RFC 5322 From header — E-CAMP-183 (2026-11-28)
+
+The user reports that the normal Warmup Test delivers, while queued Warmup sends are rejected by Gmail for a missing RFC 5322 `From` header. The test and queued worker use different message-building paths. In the live builder, `From` was rewritten as only its mailbox address (dropping a configured display name), header templates could retain a blank header/body separator before the appended fields, and the raw message combined LF header lines with CRLF separators. The worker now removes blank lines from the separate header template, sets one validated `From` field while retaining a valid display name, emits CRLF for all header/body line endings, and fails before SMTP if the resulting header lacks exactly one valid `From`. This is a BUG fix; the specific Gmail response cause is inferred from the source path because no failed outbound message capture is available. PHP lint and `git diff --check` pass. Pint is blocked by host PHP 8.3.6 lacking XML. No tests, app login, or real send ran. Keep Warmup TESTING and DMS-WARMUP-001 INVESTIGATING.
 
 ### Create & Send Warmup conflict recovery — E-CAMP-181 (2026-11-28)
 

@@ -13,6 +13,7 @@ use App\Services\Infrastructure\AlphaLinkBulkInstallVmtaPlanner;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Mime\Address;
 
 class WarmupSendMessageBuilder
 {
@@ -154,9 +155,11 @@ class WarmupSendMessageBuilder
             'click_url' => '',
         ];
         $header = $this->tagRenderer->render($context['header_template'], $tags, $context['placeholder_rows'], $position - 1, $cache);
-        $fromAddress = $this->headerEmail($header, 'from');
+        $fromValue = $this->headerValue($header, 'from');
+        $fromAddress = $this->emailAddress($fromValue);
         if (filter_var($fromAddress, FILTER_VALIDATE_EMAIL) === false && filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false) {
             $fromAddress = 'warmup@'.$domain;
+            $fromValue = $fromAddress;
         }
         $subject = $this->headerValue($header, 'subject');
         if ($subject === '') {
@@ -169,7 +172,7 @@ class WarmupSendMessageBuilder
         if (! preg_match('/^\s*to\s*:/im', $header)) {
             $header = rtrim($header)."\nTo: ".$recipient;
         }
-        $header = $this->setHeader($header, 'From', $fromAddress);
+        $header = $this->setHeader($header, 'From', $this->formattedFromValue($fromValue, $fromAddress));
         $header = $this->setHeader($header, 'Subject', $subject);
         $header = $this->setHeader($header, 'X-virtual-MTA', $routeName);
         $header = $this->setHeader($header, 'X-JOB', (string) $run->getKey());
@@ -191,22 +194,37 @@ class WarmupSendMessageBuilder
             throw ValidationException::withMessages(['recipient' => 'The seed list contains an invalid email address.']);
         }
 
-        return ['server' => $server, 'header' => $header, 'body' => $body, 'envelope_from' => $envelopeFrom, 'recipient' => $recipient];
+        return [
+            'server' => $server,
+            'header' => $this->canonicalHeader($header),
+            'body' => $this->canonicalLineEndings($body),
+            'envelope_from' => $envelopeFrom,
+            'recipient' => $recipient,
+        ];
     }
 
     private function setHeader(string $header, string $name, string $value): string
     {
-        $header = preg_replace('/^'.preg_quote($name, '/').'\s*:[^\n]*(?:\n[ \t][^\n]*)*/im', '', $header) ?? $header;
+        $header = str_replace(["\r\n", "\r"], "\n", $header);
+        $lines = explode("\n", $header);
+        $keptLines = [];
+        $skipContinuation = false;
+        foreach ($lines as $line) {
+            if (trim($line) === '') {
+                // A blank line terminates RFC 5322 headers. Header templates are
+                // stored separately from the body, so it must not hide headers
+                // appended below inside the message body.
+                continue;
+            }
+            if (! preg_match('/^[ \t]/', $line)) {
+                $skipContinuation = preg_match('/^'.preg_quote($name, '/').'\s*:/i', $line) === 1;
+            }
+            if (! $skipContinuation) {
+                $keptLines[] = $line;
+            }
+        }
 
-        return rtrim($header, "\n")."\n{$name}: {$value}";
-    }
-
-    private function headerEmail(string $header, string $field): string
-    {
-        $line = collect(preg_split('/\r\n|\r|\n/', $header) ?: [])
-            ->first(fn (string $line): bool => preg_match('/^\s*'.preg_quote($field, '/').'\s*:/i', $line) === 1);
-
-        return $line === null ? '' : $this->emailAddress((string) preg_replace('/^\s*'.preg_quote($field, '/').'\s*:\s*/i', '', $line));
+        return implode("\n", [...$keptLines, "{$name}: {$value}"]);
     }
 
     private function headerValue(string $header, string $field): string
@@ -224,5 +242,37 @@ class WarmupSendMessageBuilder
         }
 
         return trim($value);
+    }
+
+    private function formattedFromValue(string $value, string $address): string
+    {
+        try {
+            $parsedAddress = Address::create(trim($value));
+            if (strtolower($parsedAddress->getAddress()) === strtolower($address)) {
+                return $parsedAddress->toString();
+            }
+        } catch (\Throwable) {
+            // The validated mailbox is still usable when an optional display
+            // name in the saved template is malformed.
+        }
+
+        return $address;
+    }
+
+    private function canonicalHeader(string $header): string
+    {
+        $header = str_replace(["\r\n", "\r"], "\n", trim($header, "\r\n"));
+        $lines = explode("\n", $header);
+        $fromFields = array_filter($lines, static fn (string $line): bool => preg_match('/^from\s*:/i', $line) === 1);
+        if (count($fromFields) !== 1 || filter_var($this->emailAddress($this->headerValue($header, 'from')), FILTER_VALIDATE_EMAIL) === false) {
+            throw ValidationException::withMessages(['header' => 'The Warmup message must contain exactly one valid From header before sending.']);
+        }
+
+        return implode("\r\n", $lines);
+    }
+
+    private function canonicalLineEndings(string $value): string
+    {
+        return str_replace(["\r\n", "\r", "\n"], "\r\n", $value);
     }
 }

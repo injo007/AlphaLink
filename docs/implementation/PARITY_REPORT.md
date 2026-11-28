@@ -3,6 +3,10 @@
 > **Archived comparison report.** Its dated comparisons and status snapshots preserve historical evidence; they do not define AlphaLink's current product identity or active requirements.
 
 
+## Live Warmup RFC 5322 From header — E-CAMP-183 (2026-11-28)
+
+The normal Warmup Test uses a separate message builder from queued live Warmup sends. The live builder replaced the rendered `From` field with its mailbox address, which discarded a configured display name; it also accepted blank lines inside the separate header template and emitted raw LF headers before a CRLF separator. It now preserves a valid formatted sender, removes blank lines from the header-only template, canonicalizes the resulting RFC header and body to CRLF, and validates exactly one usable `From` before the worker can send. The Gmail response itself was not captured at the raw-message boundary, so attributing the rejection to malformed serialization remains an evidence-backed inference. PHP lint and `git diff --check` pass. Pint cannot run because host PHP 8.3.6 lacks XML; tests and live app/mailbox verification were not run. This is an AlphaLink BUG fix; no DMS behavior is inferred. Keep DMS-WARMUP-001 INVESTIGATING and AlphaLink Warmup TESTING.
+
 ## Create & Send Warmup conflict recovery — E-CAMP-181 (2026-11-28)
 
 Create & Send from an existing Warmup used to update and send the same campaign revision. A completed prior run therefore produced HTTP 409. AlphaLink now creates a distinct Warmup campaign from the submitted form values, queues its saved revision, and redirects to My Warmups. The original campaign and revision history remain unchanged. Form submissions rotate their idempotency keys; the send planner recognizes an exact retry before checking completed-run history, while conflicting key reuse returns form validation. Tests verify the new campaign, current message/mode/millisecond settings, queue handoff, and retry after the run completes without creating a second run.

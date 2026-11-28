@@ -56,7 +56,6 @@ class AlphaLinkCampaignTagRenderer
         // confirms it is covered by the verified tracking certificate.
         if (filter_var($values['domain_https'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
             $text = preg_replace('/\bhttp:\/\/\s*(?=\[domain\](?:[\/?#"\'<>\s]|$))/i', 'https://', $text) ?? $text;
-            $text = preg_replace('/(?<![A-Z0-9@.+-])(?<!:\/\/)(?=\[domain\](?:[\/?#"\'<>\s]|$))/i', 'https://', $text) ?? $text;
         }
 
         // SMTP route usernames are often complete mailbox addresses. AlphaLink

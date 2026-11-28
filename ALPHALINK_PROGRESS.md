@@ -1,8 +1,12 @@
 # AlphaLink development progress
 
 **Updated:** 2026-11-28
-**Active objective:** Repair Warmup row actions and Email Test addition, and widen the My Campaigns register by hiding its analytics panel on demand — E-CAMP-179.
-**Current implementation status:** Warmup can now schedule a saved revision for a chosen one-time start, resend only after the latest run completed, open PMTA Admin with the Warmup's server selection, and remove/restore Warmups without deleting retained send history. The Add Email Test control saves a private test address and appends it to the current draft. My Campaigns can hide/show Campaign Analytics and All Campaign Activity; hiding expands the table and the preference persists per workspace. Focused PHP 8.5 tests pass (9 tests / 152 assertions, with warning markers), the relevant Campaign composer Node tests pass (10/10), and Pint, Blade caching, route registration and diff checks pass. No authenticated app check, real email send, or DMS access occurred. Release health checks establish runtime deployment only; they do not verify authenticated UI behavior or mailbox delivery.
+**Active objective:** Keep campaign `[domain]` tag expansion hostname-only even when tracking HTTPS is ready — E-CAMP-180.
+**Current implementation status:** The shared Campaign/Warmup renderer now leaves `[domain]` as a bare hostname even when tracking HTTPS is ready. Focused PHP 8.5 renderer tests pass (2 tests / 66 assertions, with PHPUnit warning markers); targeted Pint and `git diff --check` pass. No authenticated app check, email send, or DMS access occurred. Deployment is pending because the repository-root `.env` is absent. The preceding E-CAMP-179 Warmup and Campaign register changes remain recorded below.
+
+### Campaign `[domain]` hostname-only expansion — E-CAMP-180 (2026-11-28)
+
+The shared Campaign/Warmup tag renderer no longer injects `https://` before a bare `[domain]` value when a tracking certificate is ready. A literal scheme authored in the message remains unchanged; explicit tracking URL templates keep their tracking-link expansion. The regression passes in PHP 8.5 (2 tests / 66 assertions, with PHPUnit warning markers), and targeted Pint plus `git diff --check` pass. No authenticated app session, real send, or DMS access was used. This is an AlphaLink BUG fix; historical DMS tag behavior remains UNKNOWN and DMS-CAMP-001 remains IMPLEMENTING.
 
 ### Warmup actions, Email Test addition, and Campaign register width — E-CAMP-179 (2026-11-28)
 

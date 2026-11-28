@@ -231,6 +231,19 @@ class AlphaLinkCampaignSendCatalogTest extends TestCase
         }
     }
 
+    public function test_domain_tag_stays_hostname_only_when_tracking_https_is_ready(): void
+    {
+        $renderer = app(AlphaLinkCampaignTagRenderer::class);
+
+        $this->assertSame(
+            'crownandpaw.com|crownandpaw.com/path|https://crownandpaw.com/path',
+            $renderer->render(
+                '[domain]|[domain]/path|https://[domain]/path',
+                ['domain' => 'crownandpaw.com', 'domain_https' => true],
+            ),
+        );
+    }
+
     public function test_from_and_subject_rotation_assets_can_be_left_blank(): void
     {
         $owner = User::factory()->create();

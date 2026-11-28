@@ -3,6 +3,10 @@
 > **Archived comparison report.** Its dated comparisons and status snapshots preserve historical evidence; they do not define AlphaLink's current product identity or active requirements.
 
 
+## Campaign `[domain]` hostname-only expansion — E-CAMP-180 (2026-11-28)
+
+AlphaLink's shared Campaign/Warmup tag renderer previously added an implicit `https://` before bare `[domain]` expansions when `domain_https` was true. That prefix is removed: `[domain]` now yields the hostname alone, while a literal scheme authored around the tag remains part of the message and existing tracking-link normalization remains intact. The regression checks bare `[domain]`, `[domain]/path`, and explicitly authored `https://[domain]/path` with tracking HTTPS enabled. PHP 8.5 focused test passes (2 / 66 assertions, with PHPUnit warning markers); targeted Pint and `git diff --check` pass. This is an AlphaLink BUG fix. No authenticated app check, email send, or DMS access occurred. Deployment is pending because the repository-root `.env` is absent. Historical DMS tag behavior remains UNKNOWN; keep DMS-CAMP-001 IMPLEMENTING.
+
 ## Warmup row actions, Email Test addition, and Campaign register width — E-CAMP-179 (2026-11-28)
 
 AlphaLink now exposes Warmup resend after a completed run, one-time scheduling against the latest saved revision, PMTA Admin navigation scoped to the saved servers, and reversible archive/restore while retaining revisions and send history. Active runs cannot be archived; resend/schedule/archive/restore are restricted to owner/admin/operator workspace roles. Create & Send continues to persist the latest submitted settings before queueing and returns to My Warmups. The Email Test plus control opens a dialog, saves an address through the existing workspace-scoped per-user endpoint, deduplicates repeats, updates Saved Emails and appends to the active composer field. My Campaigns can hide/show Analytics and All Campaign Activity; the campaign register expands and the preference persists per workspace.

@@ -1,8 +1,12 @@
 # AlphaLink development progress
 
 **Updated:** 2026-11-28
-**Active objective:** Make Warmup Test and queued Send serialize the same valid multipart message — E-CAMP-185.
-**Current implementation status:** A shared serializer now normalizes header/body line endings, removes empty lines inside header blocks, repairs missing multipart delimiter prefixes, and keeps MIME part headers contiguous before preserving the HTML body. Focused serializer, queued-worker, and manual Test-route checks pass (3 tests / 70 assertions; three warnings). No production app login or real send was used. Keep Warmup TESTING.
+**Active objective:** Repair CRLF expansion in Warmup Test and queued Send — E-CAMP-186.
+**Current implementation status:** Production read-only inspection found the latest saved revision had 10 header and 6 body CRLF pairs, but the deployed serializer produced 16 doubled-carriage-return sequences. Both Warmup line-ending converters now normalize each original newline once. Focused synthetic serializer, queued-worker, and manual Test-route checks pass (3 tests / 75 assertions; three warnings). No new live message or mailbox receipt has been verified. Keep Warmup TESTING.
+
+### Warmup CRLF corruption regression — E-CAMP-186 (2026-11-28)
+
+The shared serializer and queued-send builder used a chained replacement that reprocessed the LF inside an already converted CRLF. A read-only check of the latest AlphaLink Warmup revision confirmed the saved header/body had ordinary CRLF, while current production serialization introduced doubled carriage returns. This can make MIME part fields appear in the body and invalidate message headers. Both converters now normalize CRLF, lone CR, and lone LF without reprocessing generated output. Synthetic tests cover LF/CRLF equivalence, one contiguous MIME part header block, no doubled CR, and the queued builder and manual Test route. This is an AlphaLink BUG fix. Mailbox delivery and DMS behavior remain UNKNOWN; DMS-WARMUP-001 stays INVESTIGATING.
 
 ### Shared Warmup Test and Send MIME serialization — E-CAMP-185 (2026-11-28)
 

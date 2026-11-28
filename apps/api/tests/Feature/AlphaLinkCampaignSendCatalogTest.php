@@ -3708,7 +3708,8 @@ class AlphaLinkCampaignSendCatalogTest extends TestCase
                 && str_contains($rawMessage, '<p>Saved draft test body</p>')
                 && ($recipient !== 'warmup-qa@example.test'
                     || (str_contains($rawMessage, "------=_warmup_test_fixture\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n<p>Saved draft test body</p>")
-                        && ! str_contains($rawMessage, "Content-Type: text/html; charset=UTF-8\r\n\r\nContent-Transfer-Encoding")))
+                        && ! str_contains($rawMessage, "Content-Type: text/html; charset=UTF-8\r\n\r\nContent-Transfer-Encoding")
+                        && ! str_contains($rawMessage, "\r\r")))
                 && $recipient === $envelope->getRecipients()[0]->getAddress();
         });
         $transport->shouldReceive('stop')->twice();
@@ -3739,10 +3740,10 @@ class AlphaLinkCampaignSendCatalogTest extends TestCase
                     'send_type' => $fixture['kind'] === 'warmup' ? $fixture['send_type'] : null,
                     'return_path' => 'return@draft-tests.example.test',
                     'header' => $fixture['kind'] === 'warmup'
-                        ? "MIME-Version: 1.0\nContent-Type: multipart/alternative; boundary=\"----=_warmup_test_fixture\"\nTo: [to]\nFrom: test@draft-tests.example.test\nSubject: Saved draft test\nDate: [date]"
+                        ? str_replace("\n", "\r\n", "MIME-Version: 1.0\nContent-Type: multipart/alternative; boundary=\"----=_warmup_test_fixture\"\nTo: [to]\nFrom: test@draft-tests.example.test\nSubject: Saved draft test\nDate: [date]")
                         : "MIME-Version: 1.0\nContent-Type: text/html\nTo: [to]\nFrom: test@draft-tests.example.test\nSubject: Saved draft test\nDate: [date]",
                     'html_body' => $fixture['kind'] === 'warmup'
-                        ? "----=_warmup_test_fixture\n\nContent-Type: text/html; charset=UTF-8\n\nContent-Transfer-Encoding: 7bit\n\n<p>Saved draft test body</p>\n----=_warmup_test_fixture--"
+                        ? str_replace("\n", "\r\n", "----=_warmup_test_fixture\n\nContent-Type: text/html; charset=UTF-8\n\nContent-Transfer-Encoding: 7bit\n\n<p>Saved draft test body</p>\n----=_warmup_test_fixture--")
                         : '<p>Saved draft test body</p>',
                     'send_setup' => [
                         'server_ids' => [(string) $server->getKey()],

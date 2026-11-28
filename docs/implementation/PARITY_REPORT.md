@@ -2,6 +2,10 @@
 
 > **Archived comparison report.** Its dated comparisons and status snapshots preserve historical evidence; they do not define AlphaLink's current product identity or active requirements.
 
+## Warmup CRLF corruption regression — E-CAMP-186 (2026-11-28)
+
+The latest AlphaLink production Warmup revision contained 10 header and 6 body CRLF pairs, while the deployed serializer produced 16 doubled-carriage-return sequences. The converter reprocessed generated CRLF bytes. E-CAMP-186 corrects both the shared Test/Send serializer and queued-send builder; focused synthetic serializer, worker, and Test-route regressions pass. This is an AlphaLink BUG fix. No new live send, mailbox receipt, or DMS operation was performed. DMS MIME behavior and actual delivery remain UNKNOWN; keep DMS-WARMUP-001 INVESTIGATING.
+
 
 ## Shared Warmup Test and Send MIME serialization — E-CAMP-185 (2026-11-28)
 

@@ -144,6 +144,6 @@ class CampaignMimeMessageSerializer
 
     private function canonicalLineEndings(string $value): string
     {
-        return str_replace(["\r\n", "\r", "\n"], "\r\n", $value);
+        return str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $value));
     }
 }

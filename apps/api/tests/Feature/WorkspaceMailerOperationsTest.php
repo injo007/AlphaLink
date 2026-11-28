@@ -52,6 +52,14 @@ class WorkspaceMailerOperationsTest extends TestCase
         $this->assertStringContainsString("\r\n--{$boundary}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n<html><body>Exact body</body></html>\r\n--{$boundary}--", $serialized);
         $this->assertStringNotContainsString("Content-Type: text/html; charset=UTF-8\r\n\r\nContent-Transfer-Encoding", $serialized);
         $this->assertStringNotContainsString("{$boundary}\r\n\r\nContent-Type", $serialized);
+
+        $crlfSerialized = app(CampaignMimeMessageSerializer::class)->serialize(
+            str_replace("\n", "\r\n", $header),
+            str_replace("\n", "\r\n", $body),
+        )->toString();
+        $this->assertSame($serialized, $crlfSerialized);
+        $this->assertStringNotContainsString("\r\r", $crlfSerialized);
+        $this->assertSame(1, substr_count($crlfSerialized, "\r\n--{$boundary}\r\nContent-Type: text/html"));
     }
 
     public function test_warmup_composer_offers_sending_domain_delivery(): void
@@ -842,7 +850,7 @@ class WorkspaceMailerOperationsTest extends TestCase
             'servers' => collect([$server]),
             'choices_by_server' => collect([(string) $server->getKey() => collect([$domainChoice])]),
             'header_template' => "Content-Type: text/html\nFrom: sender@[domain]\nSubject: Warmup fixture",
-            'body_template' => '<p>Warmup fixture at https://[domain]/offer</p>',
+            'body_template' => "<p>Warmup fixture at https://[domain]/offer</p>\r\n<p>Second line</p>",
             'return_path' => 'bounce@[domain]',
             'negative_path' => '',
             'placeholder_rows' => [],
@@ -851,6 +859,8 @@ class WorkspaceMailerOperationsTest extends TestCase
         $this->assertSame('sender@warmup-route.example.test', $this->headerAddress($builtMessage['header'], 'From'));
         $this->assertSame('bounce@warmup-route.example.test', $builtMessage['envelope_from']);
         $this->assertStringContainsString('https://warmup-route.example.test/offer', $builtMessage['body']);
+        $this->assertStringContainsString("</p>\r\n<p>Second line</p>", $builtMessage['body']);
+        $this->assertStringNotContainsString("\r\r", $builtMessage['body']);
         $messageContext['header_template'] = "From: sender@wrong.example.test\nSubject: Warmup fixture";
         try {
             $messageBuilder->build($messageContext, 1, 'second@example.test', $run);

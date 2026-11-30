@@ -1,8 +1,14 @@
 # AlphaLink development progress
 
-**Updated:** 2026-11-28
-**Active objective:** Repair CRLF expansion in Warmup Test and queued Send — E-CAMP-186.
-**Current implementation status:** Production read-only inspection found the latest saved revision had 10 header and 6 body CRLF pairs, but the deployed serializer produced 16 doubled-carriage-return sequences. Both Warmup line-ending converters now normalize each original newline once. Focused synthetic serializer, queued-worker, and manual Test-route checks pass (3 tests / 75 assertions; three warnings). No new live message or mailbox receipt has been verified. Keep Warmup TESTING.
+**Updated:** 2026-11-30
+**Active objective:** Investigate production request throttles and worker capacity; isolate false 429s — E-CAMP-187.
+**Current implementation status:** Generic authenticated throttles now have per-route and per-workspace counters, and Campaign/Warmup named limits separate actions. Focused PHP 8.5.12 Docker regressions pass (7 tests / 56 assertions across route, suppression-isolation, and upload cases). Capacity is still unverified: Campaign/Warmup sends default to one shared worker, suppression work has one worker, and installer sizing omits those pools. Production request logs and host resource metrics were unavailable; deployment is blocked by the missing repository-root `.env`. No DMS access or production-scale claim was made.
+
+### Cross-route 429 isolation and capacity investigation — E-CAMP-187 (2026-11-30)
+
+Laravel's generic authenticated throttle key used only the user ID, so unrelated actions could exhaust one shared counter. Generic throttles now include the route and workspace in the key; Campaign/Warmup draft, revision and send limiters also separate route actions while retaining their current per-action thresholds. Focused PHP 8.5.12 Docker checks pass: `RateLimitIsolationTest` (2 tests / 19 assertions), `WorkspaceDropSuppressionTest` cross-route case (1 / 11), and suppression-upload cases (4 / 26). No production login or live request trace was available; this fixes the shared-counter bug but does not prove which route caused the reported production response.
+
+The source audit also found capacity ceilings that need host-aware tuning: Campaign and Warmup send runs share a Horizon pool defaulted to one worker; suppression processing uses one dedicated worker; and the installer sizes only the default and audience-import pools. Actual production CPU, RAM, database and queue metrics were unavailable, so no process counts or load claims are changed. Deployment remains pending because the repository-root `.env` is absent.
 
 ### Warmup CRLF corruption regression — E-CAMP-186 (2026-11-28)
 

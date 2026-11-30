@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Http\Middleware\RouteScopedThrottleRequests;
 use App\Services\Infrastructure\AlphaLinkAssignmentDnsRecordWriter;
 use App\Services\Infrastructure\AlphaLinkBulkInstallDomainDnsRecordWriter;
 use App\Services\Infrastructure\AlphaLinkBulkInstallRowRunner;
@@ -14,6 +15,7 @@ use App\Services\Infrastructure\PhpseclibAlphaLinkInstallerSshConnector;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -24,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->bind(ThrottleRequests::class, RouteScopedThrottleRequests::class);
         $this->app->bind(AlphaLinkInstallerSshConnector::class, PhpseclibAlphaLinkInstallerSshConnector::class);
         $this->app->bind(AlphaLinkBulkInstallDomainDnsRecordWriter::class, AlphaLinkRegistrarChangeDomainDnsRecordWriter::class);
         $this->app->bind(AlphaLinkAssignmentDnsRecordWriter::class, AlphaLinkRegistrarChangeDomainDnsRecordWriter::class);
@@ -40,25 +43,28 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('campaign-send', static function (Request $request): Limit {
             $actor = (string) ($request->user()?->getAuthIdentifier() ?? $request->ip());
             $campaign = (string) ($request->route('campaign') ?? 'unknown');
+            $action = (string) ($request->route()?->getName() ?? $request->path());
 
             // The send forms use server-side idempotency and active-run locks,
             // so leave room for normal retries and pause/resume controls.
-            return Limit::perMinute(30)->by('campaign-send:'.$actor.':'.$campaign);
+            return Limit::perMinute(30)->by('campaign-send:'.$actor.':'.$campaign.':'.$action);
         });
 
         RateLimiter::for('campaign-draft-write', static function (Request $request): Limit {
             $actor = (string) ($request->user()?->getAuthIdentifier() ?? $request->ip());
             $workspace = (string) ($request->route('workspace') ?? 'global');
+            $action = (string) ($request->route()?->getName() ?? $request->path());
 
-            return Limit::perMinute(30)->by('campaign-draft-write:'.$actor.':'.$workspace);
+            return Limit::perMinute(30)->by('campaign-draft-write:'.$actor.':'.$workspace.':'.$action);
         });
 
         RateLimiter::for('campaign-revision-write', static function (Request $request): Limit {
             $actor = (string) ($request->user()?->getAuthIdentifier() ?? $request->ip());
             $workspace = (string) ($request->route('workspace') ?? 'global');
             $campaign = (string) ($request->route('campaign') ?? 'unknown');
+            $action = (string) ($request->route()?->getName() ?? $request->path());
 
-            return Limit::perMinute(30)->by('campaign-revision-write:'.$actor.':'.$workspace.':'.$campaign);
+            return Limit::perMinute(30)->by('campaign-revision-write:'.$actor.':'.$workspace.':'.$campaign.':'.$action);
         });
 
         RateLimiter::for('drop-suppression-start', static function (Request $request): Limit {

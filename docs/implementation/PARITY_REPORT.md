@@ -2,6 +2,12 @@
 
 > **Archived comparison report.** Its dated comparisons and status snapshots preserve historical evidence; they do not define AlphaLink's current product identity or active requirements.
 
+## Cross-route rate-limit isolation and worker capacity — E-CAMP-187 (2026-11-30)
+
+Laravel's generic `throttle:N,1` middleware originally keyed authenticated requests by user ID alone, so separate Campaign, Warmup, suppression-file, and other actions could consume one another's allowances. `RouteScopedThrottleRequests` now includes the authenticated actor, route, and workspace in generic keys. Named Campaign/Warmup draft, revision, and send limits include the route action, while their current per-action thresholds remain in place. Focused PHP 8.5.12 Docker tests pass: route isolation (2 / 19 assertions), Campaign edit versus Drop suppression isolation (1 / 11), and suppression upload cases (4 / 26). The exact production endpoint behind the screenshot is UNKNOWN because no request path or server log was available.
+
+Capacity is a separate issue from these HTTP 429s. Campaign and Warmup jobs share a Horizon supervisor defaulted to one process; offer suppression downloads and recipient-snapshot preparation share a dedicated single queue worker. Installer sizing counts only the default and audience-import Horizon pools, not the other supervisors. Campaign click/open/unsubscribe routes have no Laravel throttle in `routes/api.php`. No live server resource metrics or concurrency/load test were available, so actual utilization and production concurrency remain UNKNOWN. This is an AlphaLink BUG fix and investigation, not a DMS parity claim; keep the related features TESTING/INVESTIGATING.
+
 ## Warmup CRLF corruption regression — E-CAMP-186 (2026-11-28)
 
 The latest AlphaLink production Warmup revision contained 10 header and 6 body CRLF pairs, while the deployed serializer produced 16 doubled-carriage-return sequences. The converter reprocessed generated CRLF bytes. E-CAMP-186 corrects both the shared Test/Send serializer and queued-send builder; focused synthetic serializer, worker, and Test-route regressions pass. This is an AlphaLink BUG fix. No new live send, mailbox receipt, or DMS operation was performed. DMS MIME behavior and actual delivery remain UNKNOWN; keep DMS-WARMUP-001 INVESTIGATING.

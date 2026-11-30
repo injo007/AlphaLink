@@ -250,6 +250,26 @@ class Ubuntu26FreshInstallContractTest extends TestCase
         $this->assertStringContainsString('mv -f -- "$temporary_file" "$destination_file"', $installer);
     }
 
+    public function test_same_release_deploy_reconciles_host_sized_worker_pools(): void
+    {
+        $repositoryRoot = dirname(base_path(), 2);
+        $installer = file_get_contents($repositoryRoot.'/install-ubuntu-26.sh');
+
+        $this->assertIsString($installer);
+        $branchStart = strpos($installer, 'if [[ "$current_release" == "$release_path" ]]; then');
+        $this->assertNotFalse($branchStart);
+        $branchEnd = strpos($installer, "\n    fi\n\n    if [[ -e", $branchStart);
+        $this->assertNotFalse($branchEnd);
+        $sameReleaseBranch = substr($installer, $branchStart, $branchEnd - $branchStart);
+
+        $this->assertStringContainsString('write_worker_capacity_environment', $sameReleaseBranch);
+        $this->assertStringContainsString('write_suppression_worker_environment', $sameReleaseBranch);
+        $this->assertStringContainsString('configure_php_fpm_pool_capacity', $sameReleaseBranch);
+        $this->assertStringContainsString('configure_drop_suppression_service_unit', $sameReleaseBranch);
+        $this->assertStringContainsString('systemctl restart alphalink-horizon.service alphalink-drop-suppression.service', $sameReleaseBranch);
+        $this->assertStringContainsString('wait_for_horizon', $sameReleaseBranch);
+    }
+
     public function test_deployment_health_check_requires_sign_in_to_be_live_and_maintenance_to_be_cleared(): void
     {
         $repositoryRoot = dirname(base_path(), 2);

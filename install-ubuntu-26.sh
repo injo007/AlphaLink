@@ -1065,6 +1065,12 @@ deploy_release() {
         install -d -o www-data -g www-data -m 2770 "$release_path/apps/api/bootstrap/cache"
         normalize_release_permissions "$release_path"
         info "Release ${release_sha} is already active; validating its route cache and HTTPS health instead of rebuilding it..."
+        write_worker_capacity_environment
+        write_suppression_worker_environment
+        configure_php_fpm_pool_capacity
+        install_queue_worker_pool "$release_path/apps/api"
+        configure_drop_suppression_service_unit
+        systemctl daemon-reload
         enable_install_execution_gates
         runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$release_path/apps/api/artisan" config:cache --no-interaction
         runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$release_path/apps/api/artisan" route:cache
@@ -1073,6 +1079,11 @@ deploy_release() {
         stage_repository_install_assets_from_revision "$SOURCE_ROOT" "$release_sha"
         verify_active_reviewed_install_assets
         systemctl reload php8.5-fpm
+        systemctl restart alphalink-horizon.service alphalink-drop-suppression.service
+        for service in php8.5-fpm alphalink-horizon.service alphalink-drop-suppression.service alphalink-schedule.service; do
+            systemctl is-active --quiet "$service" || fail "Service did not become active: ${service}"
+        done
+        wait_for_horizon
         app_domain="$(nginx_app_domain /etc/nginx/sites-available/alphalink)"
         valid_app_domain "$app_domain" || fail 'Could not find a valid AlphaLink hostname in the Nginx site configuration.'
         restrict_app_https_ingress "$app_domain"

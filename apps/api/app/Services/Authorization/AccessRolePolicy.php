@@ -416,7 +416,7 @@ class AccessRolePolicy
             return $routeName !== 'console.campaign-logs.index';
         }
         if ($this->matchesAny($routeName, ['console.warmups.seeds.*', 'console.warmups.seed-emails.*'])) {
-            return $routeName !== 'console.warmups.seeds.index';
+            return ! in_array($routeName, ['console.warmups.seeds.index', 'console.warmups.seeds.load'], true);
         }
         if (str_starts_with($routeName, 'console.warmups.')) {
             return ! in_array($routeName, [

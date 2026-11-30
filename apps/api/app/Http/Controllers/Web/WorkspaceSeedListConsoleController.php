@@ -221,8 +221,10 @@ class WorkspaceSeedListConsoleController extends Controller
     public function loadEmails(Request $request, string $workspace): JsonResponse
     {
         $workspace = $this->workspaceFor($request->user(), $workspace);
+        abort_unless($request->user()->hasPermission('warmups.manage'), 403);
         $data = $request->validate(['ids' => ['required', 'array', 'min:1'], 'ids.*' => ['integer', 'distinct']]);
         $seedLists = WorkspaceSeedList::query()->where('workspace_id', $workspace->getKey())
+            ->where('is_active', true)
             ->whereIn('id', $data['ids'])->pluck('id');
         if ($seedLists->count() !== count($data['ids'])) {
             throw ValidationException::withMessages(['ids' => 'Choose seed lists from this workspace.']);

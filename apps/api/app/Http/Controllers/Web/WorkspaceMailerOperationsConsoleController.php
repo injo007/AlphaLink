@@ -606,12 +606,10 @@ class WorkspaceMailerOperationsConsoleController extends Controller
 
     private function draftForm(Workspace $workspace, User $user, string $kind, ?Campaign $draft, Request $request, AlphaLinkCampaignSendCatalog $catalog): View
     {
-        $operator = $workspace->pivot->role === 'operator';
         $seedLists = WorkspaceSeedList::query()
             ->where('workspace_id', $workspace->getKey())
             ->where('is_active', true)
-            ->when(! $user->hasPermission('seed_lists.manage'), fn (Builder $query) => $query->whereRaw('1 = 0'))
-            ->when($operator, fn (Builder $query) => $query->where('user_id', $user->getKey()))
+            ->when(! $user->hasPermission('seed_lists.view'), fn (Builder $query) => $query->whereRaw('1 = 0'))
             ->withCount('emails')
             ->orderBy('name')
             ->get(['id', 'name', 'user_id']);
@@ -839,13 +837,12 @@ class WorkspaceMailerOperationsConsoleController extends Controller
             'source_revision_id' => ['nullable', 'uuid'],
         ]);
         $seedListIds = array_values(array_unique(array_map('intval', $data['seed_list_ids'] ?? [])));
-        if ($seedListIds !== [] && ! $request->user()->hasPermission('seed_lists.manage')) {
-            throw ValidationException::withMessages(['seed_list_ids' => 'Manage Seed Lists permission is required to use seed lists in Warmups.']);
+        if ($seedListIds !== [] && ! $request->user()->hasPermission('seed_lists.view')) {
+            throw ValidationException::withMessages(['seed_list_ids' => 'View Seed Lists permission is required to use seed lists in Warmups.']);
         }
         $availableSeedListIds = WorkspaceSeedList::query()
             ->where('workspace_id', $workspace->getKey())
             ->where('is_active', true)
-            ->when($workspace->pivot->role === 'operator', fn (Builder $query) => $query->where('user_id', $request->user()->getKey()))
             ->whereIn('id', $seedListIds)
             ->pluck('id')->map('intval')->all();
         if (array_diff($seedListIds, $availableSeedListIds) !== []) {

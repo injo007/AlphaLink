@@ -43,10 +43,12 @@ class PrepareWarmupSendRun
         if ($seedListIds === []) {
             throw ValidationException::withMessages(['seed_list_ids' => 'Select at least one active seed list before sending this Warmup.']);
         }
+        if (! $actor->hasPermission('seed_lists.view')) {
+            throw ValidationException::withMessages(['seed_list_ids' => 'View Seed Lists permission is required to use seed lists in Warmups.']);
+        }
 
         $seedLists = $workspace->seedLists()
             ->where('is_active', true)
-            ->when($role === 'operator', fn ($query) => $query->where('user_id', $actor->getKey()))
             ->whereIn('id', $seedListIds)
             ->pluck('id')
             ->map(fn ($id): int => (int) $id)
@@ -66,10 +68,9 @@ class PrepareWarmupSendRun
         $poolLimit = $totalSend;
         WorkspaceSeedEmail::query()
             ->whereIn('workspace_seed_list_id', $seedListIds)
-            ->whereHas('seedList', function ($query) use ($workspace, $actor, $role): void {
+            ->whereHas('seedList', function ($query) use ($workspace): void {
                 $query->where('workspace_id', $workspace->getKey())
-                    ->where('is_active', true)
-                    ->when($role === 'operator', fn ($owned) => $owned->where('user_id', $actor->getKey()));
+                    ->where('is_active', true);
             })
             ->orderBy('id')
             ->chunkById(1000, function ($rows) use (&$recipientPool, &$seen, &$skipped, $startFrom, $poolLimit): bool {

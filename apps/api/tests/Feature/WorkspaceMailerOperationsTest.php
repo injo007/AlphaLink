@@ -304,7 +304,7 @@ class WorkspaceMailerOperationsTest extends TestCase
         $this->assertDatabaseMissing('campaigns', ['workspace_id' => $workspace->getKey(), 'kind' => 'drop']);
     }
 
-    public function test_warmup_drafts_validate_seed_ownership_and_save_configuration_without_sending(): void
+    public function test_warmup_drafts_allow_shared_workspace_seeds_and_save_configuration_without_sending(): void
     {
         $owner = User::factory()->create();
         $operator = User::factory()->create();
@@ -312,10 +312,13 @@ class WorkspaceMailerOperationsTest extends TestCase
         $workspace->users()->attach($operator->getKey(), ['role' => 'operator']);
         $ownerList = WorkspaceSeedList::query()->create(['workspace_id' => $workspace->getKey(), 'user_id' => $owner->getKey(), 'name' => 'Owner seeds', 'is_active' => true]);
 
+        $this->actingAs($operator)->get(route('console.warmups.create', $workspace->getKey()))
+            ->assertOk()->assertSee('Owner seeds');
+
         $this->actingAs($operator)->post(route('console.warmups.store', $workspace->getKey()), [
             'name' => 'Operator warmup', 'header' => 'Content-Type: text/html', 'html_body' => '<p>Warmup</p>',
             'seed_list_ids' => [$ownerList->getKey()], 'send_type' => 'delay', 'idempotency_key' => (string) Str::uuid(),
-        ])->assertSessionHasErrors('seed_list_ids');
+        ])->assertSessionDoesntHaveErrors('seed_list_ids');
 
         $response = $this->actingAs($owner)->post(route('console.warmups.store', $workspace->getKey()), [
             'name' => 'Synthetic warmup', 'return_path' => 'reply@example.test',

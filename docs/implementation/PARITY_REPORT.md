@@ -1,5 +1,9 @@
 # AlphaLink parity report
 
+## Shared Seed Lists in Warmup — E-IAM-24 (2026-11-30)
+
+AlphaLink Warmup editors now list every active workspace Seed List for a member with Seed Lists View, including lists created by other members. Save validation, recipient preview, and send preparation use the same workspace scope. Recipient preview additionally requires Warmups Manage. Existing list mutation ownership gates remain. This fixes the reported Mailer picker inconsistency; DMS ownership parity and authenticated production interaction remain UNKNOWN. Keep DMS-SEED-001 TESTING.
+
 ## Seed List page permissions — E-IAM-23 (2026-11-30)
 
 AlphaLink now exposes independent Seed Lists View and Manage choices in Global User Accounts. View permits list summaries; Manage permits list creation, owned-list status/upload/clean and email details/actions, while whole-list removal retains its existing Owner/Admin gate. Direct Seed List routes, navigation, and Warmup seed selection use the new permission. A migration copies existing custom Warmup grants to Seed Lists before accounts are edited. Historical DMS ownership/role parity remains UNKNOWN; keep DMS-SEED-001 TESTING.

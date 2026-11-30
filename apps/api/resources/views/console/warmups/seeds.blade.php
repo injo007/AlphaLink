@@ -3,7 +3,7 @@
 @section('title', 'Seeds')
 
 @section('content')
-@php($canManageSeeds = in_array(auth()->user()?->access_role, [\App\Models\User::ACCESS_ROLE_OWNER, \App\Models\User::ACCESS_ROLE_ADMIN, \App\Models\User::ACCESS_ROLE_OPERATOR], true))
+@php($canManageSeeds = auth()->user()?->hasPermission('seed_lists.manage'))
 <div id="warmup-seeds"
     data-rows-url="{{ route('console.warmups.seeds.index', $workspace->id) }}"
     data-can-manage="{{ $canManageSeeds ? 'true' : 'false' }}"

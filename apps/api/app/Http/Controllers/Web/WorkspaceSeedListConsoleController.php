@@ -21,8 +21,6 @@ use Illuminate\View\View;
 
 class WorkspaceSeedListConsoleController extends Controller
 {
-    private const ALLOWED_ROLES = ['owner', 'admin', 'operator', 'viewer'];
-
     public function index(Request $request, string $workspace): View|JsonResponse
     {
         $workspace = $this->workspaceFor($request->user(), $workspace);
@@ -67,7 +65,8 @@ class WorkspaceSeedListConsoleController extends Controller
                 'seed_emails_count' => (int) $seedList->emails_count,
                 'created_at' => $seedList->created_at?->toDateTimeString(),
                 'is_active' => $seedList->is_active,
-                'can_delete' => in_array($workspace->pivot->role, ['owner', 'admin'], true),
+                'can_delete' => in_array($workspace->pivot->role, ['owner', 'admin'], true)
+                    && $request->user()->hasPermission('seed_lists.manage'),
             ])->all();
 
         return response()->json([
@@ -282,6 +281,6 @@ class WorkspaceSeedListConsoleController extends Controller
 
     private function workspaceFor(User $user, string $workspaceId): Workspace
     {
-        return app(WorkspaceAccess::class)->find($user, $workspaceId, self::ALLOWED_ROLES);
+        return app(WorkspaceAccess::class)->find($user, $workspaceId);
     }
 }

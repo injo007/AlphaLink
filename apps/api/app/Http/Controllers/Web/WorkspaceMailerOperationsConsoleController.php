@@ -610,6 +610,7 @@ class WorkspaceMailerOperationsConsoleController extends Controller
         $seedLists = WorkspaceSeedList::query()
             ->where('workspace_id', $workspace->getKey())
             ->where('is_active', true)
+            ->when(! $user->hasPermission('seed_lists.manage'), fn (Builder $query) => $query->whereRaw('1 = 0'))
             ->when($operator, fn (Builder $query) => $query->where('user_id', $user->getKey()))
             ->withCount('emails')
             ->orderBy('name')
@@ -838,6 +839,9 @@ class WorkspaceMailerOperationsConsoleController extends Controller
             'source_revision_id' => ['nullable', 'uuid'],
         ]);
         $seedListIds = array_values(array_unique(array_map('intval', $data['seed_list_ids'] ?? [])));
+        if ($seedListIds !== [] && ! $request->user()->hasPermission('seed_lists.manage')) {
+            throw ValidationException::withMessages(['seed_list_ids' => 'Manage Seed Lists permission is required to use seed lists in Warmups.']);
+        }
         $availableSeedListIds = WorkspaceSeedList::query()
             ->where('workspace_id', $workspace->getKey())
             ->where('is_active', true)

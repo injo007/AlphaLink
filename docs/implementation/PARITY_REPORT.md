@@ -1,5 +1,11 @@
 # AlphaLink parity report
 
+## Seed List page permissions — E-IAM-23 (2026-11-30)
+
+AlphaLink now exposes independent Seed Lists View and Manage choices in Global User Accounts. View permits list summaries; Manage permits list creation, owned-list status/upload/clean and email details/actions, while whole-list removal retains its existing Owner/Admin gate. Direct Seed List routes, navigation, and Warmup seed selection use the new permission. A migration copies existing custom Warmup grants to Seed Lists before accounts are edited. Historical DMS ownership/role parity remains UNKNOWN; keep DMS-SEED-001 TESTING.
+
+> **Archived comparison report.** Its dated comparisons and status snapshots preserve historical evidence; they do not define AlphaLink's current product identity or active requirements.
+
 > **Archived comparison report.** Its dated comparisons and status snapshots preserve historical evidence; they do not define AlphaLink's current product identity or active requirements.
 
 ## Cross-route rate-limit isolation and worker capacity — E-CAMP-187 (2026-11-30)

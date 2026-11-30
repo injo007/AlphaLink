@@ -287,6 +287,9 @@ class AccessRolePolicy
         if ($this->matchesAny($routeName, ['console.campaigns.*', 'console.mailer.campaigns'])) {
             return 'campaigns';
         }
+        if ($this->matchesAny($routeName, ['console.warmups.seeds.*', 'console.warmups.seed-emails.*'])) {
+            return 'seed_lists';
+        }
         if ($this->matchesAny($routeName, ['console.warmups.*'])) {
             return 'warmups';
         }
@@ -412,11 +415,13 @@ class AccessRolePolicy
         if (str_starts_with($routeName, 'console.campaign-logs.')) {
             return $routeName !== 'console.campaign-logs.index';
         }
+        if ($this->matchesAny($routeName, ['console.warmups.seeds.*', 'console.warmups.seed-emails.*'])) {
+            return $routeName !== 'console.warmups.seeds.index';
+        }
         if (str_starts_with($routeName, 'console.warmups.')) {
             return ! in_array($routeName, [
                 'console.warmups.index',
                 'console.warmups.statistics',
-                'console.warmups.seeds.index',
             ], true);
         }
         if (str_starts_with($routeName, 'console.drops.')) {

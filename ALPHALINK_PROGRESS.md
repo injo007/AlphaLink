@@ -1,14 +1,22 @@
 # AlphaLink development progress
 
 **Updated:** 2026-11-30
-**Active objective:** Investigate production request throttles and worker capacity; isolate false 429s — E-CAMP-187.
-**Current implementation status:** Generic authenticated throttles now have per-route and per-workspace counters, and Campaign/Warmup named limits separate actions. Focused PHP 8.5.12 Docker regressions pass (7 tests / 56 assertions across route, suppression-isolation, and upload cases). Capacity is still unverified: Campaign/Warmup sends default to one shared worker, suppression work has one worker, and installer sizing omits those pools. Production request logs and host resource metrics were unavailable; deployment is blocked by the missing repository-root `.env`. No DMS access or production-scale claim was made.
+**Active objective:** Derive queue and PHP-FPM process limits from the deployed host; keep the reported 404/409/429 investigation evidence-based — E-CAMP-188.
+**Current implementation status:** Generic authenticated throttles now use per-route/workspace counters. Fresh install, interrupted-install recovery, and each successful deployment now calculate all seven queue pools plus PHP-FPM request workers from effective CPU, cgroup/host RAM, and PostgreSQL `max_connections`. This raises configured process capacity with the host while reserving memory and database slots for the application. The confirmed AlphaLink host refused the configured SSH credentials, so production resource measurements, deployment, and app health remain unverified. Do not claim that resource sizing eliminates route, stale-edit, database, provider, or delivery errors.
 
 ### Cross-route 429 isolation and capacity investigation — E-CAMP-187 (2026-11-30)
 
 Laravel's generic authenticated throttle key used only the user ID, so unrelated actions could exhaust one shared counter. Generic throttles now include the route and workspace in the key; Campaign/Warmup draft, revision and send limiters also separate route actions while retaining their current per-action thresholds. Focused PHP 8.5.12 Docker checks pass: `RateLimitIsolationTest` (2 tests / 19 assertions), `WorkspaceDropSuppressionTest` cross-route case (1 / 11), and suppression-upload cases (4 / 26). No production login or live request trace was available; this fixes the shared-counter bug but does not prove which route caused the reported production response.
 
 The source audit also found capacity ceilings that need host-aware tuning: Campaign and Warmup send runs share a Horizon pool defaulted to one worker; suppression processing uses one dedicated worker; and the installer sizes only the default and audience-import pools. Actual production CPU, RAM, database and queue metrics were unavailable, so no process counts or load claims are changed. Deployment remains pending because the repository-root `.env` is absent.
+
+### Host-derived queue and request process sizing — E-CAMP-188 (2026-11-30)
+
+The installer now derives process ceilings during fresh install, recovery, and every release deployment. The profile includes default jobs, audience imports, Campaign/Warmup sends, tracking events, SPF scans/comparisons, the PostgreSQL-backed suppression queue, and PHP-FPM requests used by browser operations and live redirects. It reads effective CPUs, host memory capped by cgroup limits, and PostgreSQL `max_connections`; it reserves host memory and database connections, then distributes the remaining queue budget with a larger share for sends. Suppression workers use a managed child pool, and SPF pool limits no longer have a fixed two-process ceiling.
+
+The sizing command's synthetic 8-CPU/32-GiB/100-connection profile returns 16 queue workers plus 16 PHP-FPM children; a 32-CPU/128-GiB/200-connection profile returns 64 of each. These are calculator dry runs, not production host measurements.
+
+Shell/PHP syntax checks, diff whitespace checks, and targeted Pint passed. The focused Horizon sizing test passed (1 test / 17 assertions), and the installer suppression-pool contract passed (1 / 16). The full Horizon test file had two unrelated authorization-gate failures (6 tests / 23 assertions). The confirmed AlphaLink host refused the configured SSH credentials, so production resource counts, deployment, queue/load behavior, and app health remain unverified. One campaign run still uses its existing per-run lock/pacing behavior; this change increases concurrent queue work across independent jobs/runs, not recipient parallelism within one run. Keep capacity behavior TESTING and make no production-scale or “no errors” claim.
 
 ### Warmup CRLF corruption regression — E-CAMP-186 (2026-11-28)
 

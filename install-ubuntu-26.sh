@@ -985,6 +985,11 @@ deploy_release() {
     local backup_free_mib database_mib required_backup_mib switched=0 migrations_started=0 backup_verified=0
     local rollback_ok=1 service horizon_status
     local rollback_domain app_domain old_release previous_backup current_release quarantine_path
+    local target_cpu_count target_memory_mib postgres_max_connections total_queue_workers
+    local PHP_FPM_MAX_CHILDREN
+    local HORIZON_MAX_PROCESSES AUDIENCE_IMPORT_MAX_PROCESSES CAMPAIGN_SEND_MAX_PROCESSES
+    local CAMPAIGN_TRACKING_MAX_PROCESSES SPF_SCAN_COORDINATOR_PROCESSES SPF_COMPARE_MAX_PROCESSES
+    local DROP_SUPPRESSION_MAX_PROCESSES
     local reuse_built_release=0
     local -a old_releases=() old_deploy_backups=()
 
@@ -1021,6 +1026,19 @@ deploy_release() {
     fi
     ensure_install_assets_environment
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" migrate:status --no-interaction >/dev/null
+
+    target_cpu_count="$(detect_cgroup_cpu_count "$(nproc)")"
+    target_memory_mib="$(awk '$1 == "MemTotal:" { print int($2 / 1024); exit }' /proc/meminfo)"
+    [[ "$target_memory_mib" =~ ^[0-9]+$ ]] || fail 'Cannot determine target host memory; deployment stopped before staging.'
+    target_memory_mib="$(detect_cgroup_memory_mib "$target_memory_mib")"
+    postgres_max_connections="$(runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -X -qAt --dbname=postgres \
+        --command='SHOW max_connections' | tr -d '[:space:]')"
+    read -r total_queue_workers HORIZON_MAX_PROCESSES AUDIENCE_IMPORT_MAX_PROCESSES \
+        CAMPAIGN_SEND_MAX_PROCESSES CAMPAIGN_TRACKING_MAX_PROCESSES \
+        SPF_SCAN_COORDINATOR_PROCESSES SPF_COMPARE_MAX_PROCESSES DROP_SUPPRESSION_MAX_PROCESSES \
+        < <(size_horizon_workers "$target_cpu_count" "$target_memory_mib" "$postgres_max_connections")
+    PHP_FPM_MAX_CHILDREN="$(size_php_fpm_workers "$target_cpu_count" "$target_memory_mib" "$postgres_max_connections")"
+    info "Deployment worker sizing: ${target_cpu_count} effective CPU(s), ${target_memory_mib} MiB RAM, PostgreSQL max_connections=${postgres_max_connections}; ${total_queue_workers} queue workers across seven pools and ${PHP_FPM_MAX_CHILDREN} PHP-FPM request workers."
 
     read -r -s -p 'GitHub read-only token (leave blank for a public repository): ' token
     printf '\n'
@@ -1294,6 +1312,12 @@ deploy_release() {
     migrations_started=1
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" migrate --force --no-interaction
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" alphalink:sync-pmta-relay-source-ips --no-interaction
+    write_worker_capacity_environment
+    write_suppression_worker_environment
+    configure_php_fpm_pool_capacity
+    install_queue_worker_pool "$API_ROOT"
+    configure_drop_suppression_service_unit
+    systemctl daemon-reload
     enable_install_execution_gates
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" optimize
     verify_install_execution_gates
@@ -1328,6 +1352,11 @@ resume_initial_install() {
     local branch token='' release_sha release_path current_release staging_path backup_file
     local app_url app_domain acme_email ssh_port detected_ssh_port backup_match
     local switched=0 migrations_started=0 rollback_ok=1
+    local target_cpu_count target_memory_mib postgres_max_connections total_queue_workers
+    local PHP_FPM_MAX_CHILDREN
+    local HORIZON_MAX_PROCESSES AUDIENCE_IMPORT_MAX_PROCESSES CAMPAIGN_SEND_MAX_PROCESSES
+    local CAMPAIGN_TRACKING_MAX_PROCESSES SPF_SCAN_COORDINATOR_PROCESSES SPF_COMPARE_MAX_PROCESSES
+    local DROP_SUPPRESSION_MAX_PROCESSES
 
     [[ "${EUID}" -eq 0 ]] || fail 'Run the initial-install recovery as root with sudo.'
     [[ -t 0 ]] || fail 'Run recovery from an interactive terminal so the GitHub token and certificate email can be entered safely.'
@@ -1370,6 +1399,18 @@ resume_initial_install() {
     [[ "$ssh_port" =~ ^[0-9]+$ ]] && (( ssh_port > 0 && ssh_port <= 65535 )) || fail 'The detected SSH port is invalid.'
 
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" migrate:status --no-interaction >/dev/null
+
+    target_cpu_count="$(detect_cgroup_cpu_count "$(nproc)")"
+    target_memory_mib="$(awk '$1 == "MemTotal:" { print int($2 / 1024); exit }' /proc/meminfo)"
+    [[ "$target_memory_mib" =~ ^[0-9]+$ ]] || fail 'Cannot determine target host memory; install recovery stopped before fetching.'
+    target_memory_mib="$(detect_cgroup_memory_mib "$target_memory_mib")"
+    postgres_max_connections="$(runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -X -qAt --dbname=postgres \
+        --command='SHOW max_connections' | tr -d '[:space:]')"
+    read -r total_queue_workers HORIZON_MAX_PROCESSES AUDIENCE_IMPORT_MAX_PROCESSES \
+        CAMPAIGN_SEND_MAX_PROCESSES CAMPAIGN_TRACKING_MAX_PROCESSES \
+        SPF_SCAN_COORDINATOR_PROCESSES SPF_COMPARE_MAX_PROCESSES DROP_SUPPRESSION_MAX_PROCESSES \
+        < <(size_horizon_workers "$target_cpu_count" "$target_memory_mib" "$postgres_max_connections")
+    PHP_FPM_MAX_CHILDREN="$(size_php_fpm_workers "$target_cpu_count" "$target_memory_mib" "$postgres_max_connections")"
 
     read -r -s -p 'GitHub read-only token (leave blank for a public repository): ' token
     printf '\n'
@@ -1485,6 +1526,12 @@ resume_initial_install() {
     trap resume_initial_install_rollback ERR
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" migrate --force --no-interaction
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" alphalink:sync-pmta-relay-source-ips --no-interaction
+    write_worker_capacity_environment
+    write_suppression_worker_environment
+    configure_php_fpm_pool_capacity
+    install_queue_worker_pool "$API_ROOT"
+    configure_drop_suppression_service_unit
+    systemctl daemon-reload
     enable_install_execution_gates
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" optimize
     verify_install_execution_gates
@@ -1539,32 +1586,206 @@ size_horizon_workers() {
     local cpu_count="$1"
     local memory_mib="$2"
     local postgres_max_connections="$3"
-    local cpu_budget memory_budget memory_worker_budget database_worker_budget total_workers import_workers default_workers
+    local cpu_budget memory_reserve_mib memory_worker_budget database_reserve database_worker_budget total_workers
+    local best_index best_score score index worker_index
+    local -a pool_names=(default imports campaigns tracking spf_scans spf_compares suppression)
+    local -a pool_weights=(2 2 6 3 1 1 2)
+    local -a pool_counts=(1 1 1 1 1 1 1)
 
     [[ "$cpu_count" =~ ^[0-9]+$ && "$memory_mib" =~ ^[0-9]+$ && "$postgres_max_connections" =~ ^[0-9]+$ ]] || fail 'Worker sizing requires positive CPU, memory, and PostgreSQL connection counts.'
     (( cpu_count > 0 && memory_mib > 0 && postgres_max_connections > 0 )) || fail 'Worker sizing requires positive CPU, memory, and PostgreSQL connection counts.'
 
-    # Keep half of target RAM available for PostgreSQL, PHP-FPM, Valkey, Nginx,
-    # the OS, and file/database temporary work. Budget 384 MiB per Horizon
-    # process (including overhead beyond each supervisor's configured limit).
-    cpu_budget="$cpu_count"
-    (( cpu_budget >= 2 )) || cpu_budget=2
-    memory_budget=$((memory_mib / 2))
-    memory_worker_budget=$((memory_budget / 384))
+    # Campaign delivery and tracking spend much of their time waiting on SMTP,
+    # Redis, or PostgreSQL. Allow two queue workers per effective CPU, while
+    # reserving 30% of RAM plus 1 GiB and 30% of PostgreSQL connections (at
+    # least 20) for PHP-FPM, PostgreSQL, Valkey, Nginx, the OS, and operations.
+    cpu_budget=$((cpu_count * 2))
+    (( cpu_budget >= 7 )) || cpu_budget=7
+    memory_reserve_mib=$((memory_mib * 30 / 100))
+    (( memory_reserve_mib >= 1024 )) || memory_reserve_mib=1024
+    memory_worker_budget=$(((memory_mib - memory_reserve_mib - 1024) / 384))
+    database_reserve=$(((postgres_max_connections * 30 + 99) / 100))
+    (( database_reserve >= 20 )) || database_reserve=20
+    database_worker_budget=$((postgres_max_connections - database_reserve))
 
-    # Leave ten PostgreSQL slots for web requests, the dedicated suppression
-    # worker, scheduler, backups, migrations, and operational access.
-    database_worker_budget=$((postgres_max_connections - 10))
     total_workers="$cpu_budget"
     (( total_workers <= memory_worker_budget )) || total_workers="$memory_worker_budget"
     (( total_workers <= database_worker_budget )) || total_workers="$database_worker_budget"
-    (( total_workers >= 2 )) || fail 'The target host cannot reserve one default and one audience-import Horizon worker; increase server memory and PostgreSQL max_connections.'
+    (( total_workers >= ${#pool_names[@]} )) || fail 'The target host cannot safely support the seven required queue pools while reserving capacity for the application and database; increase available RAM or PostgreSQL max_connections.'
 
-    # Reserve roughly one third of the target-derived queue pool for large,
-    # resumable audience imports; the remainder serves default queue work.
-    import_workers=$(((total_workers + 2) / 3))
-    default_workers=$((total_workers - import_workers))
-    printf '%s %s %s\n' "$total_workers" "$default_workers" "$import_workers"
+    # Keep every queue service available, then distribute remaining capacity
+    # by weighted highest averages: Campaign/Warmup delivery receives the
+    # largest share, followed by tracking and audience work.
+    for ((worker_index = ${#pool_names[@]}; worker_index < total_workers; worker_index++)); do
+        best_index=0
+        best_score=-1
+        for index in "${!pool_names[@]}"; do
+            score=$((pool_weights[index] * 1000000 / pool_counts[index]))
+            if (( score > best_score )); then
+                best_index="$index"
+                best_score="$score"
+            fi
+        done
+        pool_counts[best_index]=$((pool_counts[best_index] + 1))
+    done
+
+    printf '%s %s %s %s %s %s %s %s\n' \
+        "$total_workers" "${pool_counts[0]}" "${pool_counts[1]}" "${pool_counts[2]}" \
+        "${pool_counts[3]}" "${pool_counts[4]}" "${pool_counts[5]}" "${pool_counts[6]}"
+}
+
+size_php_fpm_workers() {
+    local cpu_count="$1"
+    local memory_mib="$2"
+    local postgres_max_connections="$3"
+    local cpu_budget memory_budget database_reserve database_worker_budget
+    local fpm_workers
+
+    [[ "$cpu_count" =~ ^[0-9]+$ && "$memory_mib" =~ ^[0-9]+$ && "$postgres_max_connections" =~ ^[0-9]+$ ]] || fail 'PHP-FPM sizing requires positive CPU, memory, and PostgreSQL connection counts.'
+    (( cpu_count > 0 && memory_mib > 0 && postgres_max_connections > 0 )) || fail 'PHP-FPM sizing requires positive CPU, memory, and PostgreSQL connection counts.'
+
+    # Keep live web requests, including campaign redirects, within the web
+    # share of PostgreSQL connections and an estimated 256 MiB per FPM child.
+    cpu_budget=$((cpu_count * 2))
+    memory_budget=$((memory_mib * 15 / 100 / 256))
+    database_reserve=$(((postgres_max_connections * 30 + 99) / 100))
+    (( database_reserve >= 20 )) || database_reserve=20
+    database_worker_budget=$((postgres_max_connections - database_reserve - 10))
+    fpm_workers="$cpu_budget"
+    (( fpm_workers <= memory_budget )) || fpm_workers="$memory_budget"
+    (( fpm_workers <= database_worker_budget )) || fpm_workers="$database_worker_budget"
+    (( fpm_workers >= 1 )) || fail 'The target host cannot reserve even one PHP-FPM request worker; increase memory and PostgreSQL max_connections.'
+
+    printf '%s\n' "$fpm_workers"
+}
+
+configure_php_fpm_pool_capacity() {
+    local fpm_pool_file="/etc/php/${PHP_VERSION}/fpm/pool.d/zz-alphalink-env.conf"
+    local temporary_file start_servers min_spare_servers max_spare_servers
+
+    start_servers=$(((PHP_FPM_MAX_CHILDREN + 3) / 4))
+    (( start_servers >= 1 )) || start_servers=1
+    min_spare_servers="$start_servers"
+    max_spare_servers=$(((PHP_FPM_MAX_CHILDREN + 1) / 2))
+    (( max_spare_servers >= min_spare_servers )) || max_spare_servers="$min_spare_servers"
+
+    temporary_file="$(mktemp "${fpm_pool_file}.worker-sizing.XXXXXX")"
+    cat > "$temporary_file" <<POOL
+env[ALPHALINK_ENV_DIR] = ${ENV_ROOT}
+pm.max_children = ${PHP_FPM_MAX_CHILDREN}
+pm.start_servers = ${start_servers}
+pm.min_spare_servers = ${min_spare_servers}
+pm.max_spare_servers = ${max_spare_servers}
+pm.max_requests = 500
+POOL
+    chown root:www-data "$temporary_file"
+    chmod 0640 "$temporary_file"
+    mv -f -- "$temporary_file" "$fpm_pool_file"
+}
+
+write_worker_capacity_environment() {
+    local env_file="$ENV_ROOT/.env"
+    local temporary_file
+
+    [[ -f "$env_file" && ! -L "$env_file" ]] || fail 'The protected AlphaLink environment file is missing or unsafe.'
+    temporary_file="$(mktemp "${env_file}.worker-sizing.XXXXXX")"
+    if ! awk \
+        -v horizon="$HORIZON_MAX_PROCESSES" \
+        -v imports="$AUDIENCE_IMPORT_MAX_PROCESSES" \
+        -v campaigns="$CAMPAIGN_SEND_MAX_PROCESSES" \
+        -v tracking="$CAMPAIGN_TRACKING_MAX_PROCESSES" \
+        -v scans="$SPF_SCAN_COORDINATOR_PROCESSES" \
+        -v compares="$SPF_COMPARE_MAX_PROCESSES" \
+        -v suppression="$DROP_SUPPRESSION_MAX_PROCESSES" '
+        BEGIN {
+            keys[1] = "HORIZON_MAX_PROCESSES"; values[1] = horizon
+            keys[2] = "AUDIENCE_IMPORT_MAX_PROCESSES"; values[2] = imports
+            keys[3] = "CAMPAIGN_SEND_MAX_PROCESSES"; values[3] = campaigns
+            keys[4] = "CAMPAIGN_TRACKING_MAX_PROCESSES"; values[4] = tracking
+            keys[5] = "SPF_SCAN_COORDINATOR_PROCESSES"; values[5] = scans
+            keys[6] = "SPF_COMPARE_MAX_PROCESSES"; values[6] = compares
+            keys[7] = "DROP_SUPPRESSION_MAX_PROCESSES"; values[7] = suppression
+        }
+        {
+            key = $0
+            sub(/=.*/, "", key)
+            replaced = 0
+            for (i = 1; i <= 7; i++) {
+                if (key == keys[i]) {
+                    if (!seen[i]) {
+                        print keys[i] "=" values[i]
+                        seen[i] = 1
+                    }
+                    replaced = 1
+                    break
+                }
+            }
+            if (!replaced) {
+                print $0
+            }
+        }
+        END {
+            for (i = 1; i <= 7; i++) {
+                if (!seen[i]) {
+                    print keys[i] "=" values[i]
+                }
+            }
+        }
+    ' "$env_file" > "$temporary_file"; then
+        rm -f -- "$temporary_file"
+        fail 'Could not update the protected worker sizing settings.'
+    fi
+    chown --reference="$env_file" "$temporary_file"
+    chmod --reference="$env_file" "$temporary_file"
+    mv -f -- "$temporary_file" "$env_file"
+}
+
+write_suppression_worker_environment() {
+    local worker_environment_file="$ENV_ROOT/worker-pool.env"
+    local temporary_file
+
+    install -d -o root -g www-data -m 0750 "$ENV_ROOT"
+    temporary_file="$(mktemp "${worker_environment_file}.XXXXXX")"
+    printf 'DROP_SUPPRESSION_MAX_PROCESSES=%s\n' "$DROP_SUPPRESSION_MAX_PROCESSES" > "$temporary_file"
+    chown root:www-data "$temporary_file"
+    chmod 0640 "$temporary_file"
+    mv -f -- "$temporary_file" "$worker_environment_file"
+}
+
+install_queue_worker_pool() {
+    local release_api_root="$1"
+    local pool_script="${release_api_root}/bin/alphalink-queue-worker-pool.sh"
+
+    [[ -f "$pool_script" ]] || fail 'The release is missing the suppression worker pool launcher.'
+    install -d -o root -g www-data -m 0750 "$SHARED_ROOT/bin"
+    install -o root -g www-data -m 0750 "$pool_script" "$SHARED_ROOT/bin/alphalink-queue-worker-pool.sh"
+}
+
+configure_drop_suppression_service_unit() {
+    cat > /etc/systemd/system/alphalink-drop-suppression.service <<UNIT
+[Unit]
+Description=AlphaLink drop suppression queue worker pool
+After=network.target postgresql.service valkey-server.service
+Wants=postgresql.service valkey-server.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=${API_ROOT}
+Environment=ALPHALINK_ENV_DIR=${ENV_ROOT}
+EnvironmentFile=${ENV_ROOT}/worker-pool.env
+ExecStart=/usr/bin/bash ${SHARED_ROOT}/bin/alphalink-queue-worker-pool.sh ${API_ROOT} \${DROP_SUPPRESSION_MAX_PROCESSES}
+ExecReload=/usr/bin/php artisan queue:restart
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=86400
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 }
 
 detect_cgroup_memory_mib() {
@@ -1684,10 +1905,9 @@ Plan (no changes are made):
   6. Install locked Composer/npm dependencies, build assets, and run migrations.
   7. Activate the first release through an atomic current symlink; keep Laravel
      storage shared outside releases for future code updates.
-  8. Size Horizon from the target host's available CPU, memory, and PostgreSQL
-     connection budget; bootstrap the first owner and encrypted PMTA relay
-     source IP settings; configure Nginx/TLS, the PostgreSQL suppression worker,
-     and schedule.
+  8. Size all queue pools and PHP-FPM from the target host's available CPU,
+     memory, and PostgreSQL connection budget; bootstrap the first owner and
+     encrypted PMTA relay source IP settings; configure Nginx/TLS and schedule.
   9. Stage the reviewed repository PMTA and selected-service assets into private shared storage,
      then preserve owner-only permissions across installs and deployments.
  10. Enable UFW rules and a protected daily PostgreSQL dump (14-day retention).
@@ -1698,11 +1918,17 @@ EOF
 
 case "${1:-}" in
     --worker-sizing)
-        [[ "$#" -eq 4 ]] || fail 'Use --worker-sizing CPU RAM_MiB PG_MAX_CONNECTIONS to calculate production Horizon counts.'
+        [[ "$#" -eq 4 ]] || fail 'Use --worker-sizing CPU RAM_MiB PG_MAX_CONNECTIONS to calculate production queue counts.'
         read -r TOTAL_QUEUE_WORKERS HORIZON_MAX_PROCESSES AUDIENCE_IMPORT_MAX_PROCESSES \
+            CAMPAIGN_SEND_MAX_PROCESSES CAMPAIGN_TRACKING_MAX_PROCESSES \
+            SPF_SCAN_COORDINATOR_PROCESSES SPF_COMPARE_MAX_PROCESSES DROP_SUPPRESSION_MAX_PROCESSES \
             < <(size_horizon_workers "$2" "$3" "$4")
-        printf 'Total Horizon workers: %s\nDefault queue workers: %s\nAudience import workers: %s\n' \
-            "$TOTAL_QUEUE_WORKERS" "$HORIZON_MAX_PROCESSES" "$AUDIENCE_IMPORT_MAX_PROCESSES"
+        PHP_FPM_MAX_CHILDREN="$(size_php_fpm_workers "$2" "$3" "$4")"
+        printf 'Total queue workers: %s\nDefault: %s\nAudience imports: %s\nCampaign/Warmup sends: %s\nTracking: %s\nSPF scans: %s\nSPF comparisons: %s\nSuppression: %s\nPHP-FPM requests: %s\n' \
+            "$TOTAL_QUEUE_WORKERS" "$HORIZON_MAX_PROCESSES" "$AUDIENCE_IMPORT_MAX_PROCESSES" \
+            "$CAMPAIGN_SEND_MAX_PROCESSES" "$CAMPAIGN_TRACKING_MAX_PROCESSES" \
+            "$SPF_SCAN_COORDINATOR_PROCESSES" "$SPF_COMPARE_MAX_PROCESSES" \
+            "$DROP_SUPPRESSION_MAX_PROCESSES" "$PHP_FPM_MAX_CHILDREN"
         exit 0
         ;;
     --help|-h) usage; exit 0 ;;
@@ -1731,8 +1957,11 @@ TARGET_MEMORY_MIB="$(detect_cgroup_memory_mib "$TARGET_MEMORY_MIB")"
 # A fresh Ubuntu PostgreSQL cluster starts with max_connections=100; the
 # installed server value is read and checked again before writing .env.
 read -r PREVIEW_QUEUE_WORKERS PREVIEW_HORIZON_WORKERS PREVIEW_IMPORT_WORKERS \
+    PREVIEW_CAMPAIGN_WORKERS PREVIEW_TRACKING_WORKERS PREVIEW_SPF_SCAN_WORKERS \
+    PREVIEW_SPF_COMPARE_WORKERS PREVIEW_SUPPRESSION_WORKERS \
     < <(size_horizon_workers "$TARGET_CPU_COUNT" "$TARGET_MEMORY_MIB" 100)
-info "Target sizing preview: ${TARGET_CPU_COUNT} effective CPU(s), ${TARGET_MEMORY_MIB} MiB RAM; Horizon will run about ${PREVIEW_QUEUE_WORKERS} total (${PREVIEW_HORIZON_WORKERS} default and ${PREVIEW_IMPORT_WORKERS} audience-import) worker(s)."
+PREVIEW_PHP_FPM_CHILDREN="$(size_php_fpm_workers "$TARGET_CPU_COUNT" "$TARGET_MEMORY_MIB" 100)"
+info "Target sizing preview: ${TARGET_CPU_COUNT} effective CPU(s), ${TARGET_MEMORY_MIB} MiB RAM; up to ${PREVIEW_QUEUE_WORKERS} queue workers across default ${PREVIEW_HORIZON_WORKERS}, imports ${PREVIEW_IMPORT_WORKERS}, Campaign/Warmup ${PREVIEW_CAMPAIGN_WORKERS}, tracking ${PREVIEW_TRACKING_WORKERS}, SPF ${PREVIEW_SPF_SCAN_WORKERS}/${PREVIEW_SPF_COMPARE_WORKERS}, suppression ${PREVIEW_SUPPRESSION_WORKERS}, plus ${PREVIEW_PHP_FPM_CHILDREN} PHP-FPM workers."
 [[ -t 0 ]] || fail 'Run from an interactive terminal so secrets can be entered safely.'
 # Never accept a database password from the environment or a command line.
 # The installer requires a fresh, interactive secret entry on every run.
@@ -1946,8 +2175,11 @@ TARGET_MEMORY_MIB="$(awk '$1 == "MemTotal:" { print int($2 / 1024); exit }' /pro
 TARGET_MEMORY_MIB="$(detect_cgroup_memory_mib "$TARGET_MEMORY_MIB")"
 POSTGRES_MAX_CONNECTIONS="$(runuser -u postgres -- "$PSQL" -tAc 'SHOW max_connections' | tr -d '[:space:]')"
 read -r TOTAL_QUEUE_WORKERS HORIZON_MAX_PROCESSES AUDIENCE_IMPORT_MAX_PROCESSES \
+    CAMPAIGN_SEND_MAX_PROCESSES CAMPAIGN_TRACKING_MAX_PROCESSES \
+    SPF_SCAN_COORDINATOR_PROCESSES SPF_COMPARE_MAX_PROCESSES DROP_SUPPRESSION_MAX_PROCESSES \
     < <(size_horizon_workers "$TARGET_CPU_COUNT" "$TARGET_MEMORY_MIB" "$POSTGRES_MAX_CONNECTIONS")
-info "Target sizing: ${TARGET_CPU_COUNT} effective CPU(s), ${TARGET_MEMORY_MIB} MiB RAM; Horizon will run ${HORIZON_MAX_PROCESSES} default and ${AUDIENCE_IMPORT_MAX_PROCESSES} audience-import worker(s)."
+PHP_FPM_MAX_CHILDREN="$(size_php_fpm_workers "$TARGET_CPU_COUNT" "$TARGET_MEMORY_MIB" "$POSTGRES_MAX_CONNECTIONS")"
+info "Target sizing: ${TARGET_CPU_COUNT} effective CPU(s), ${TARGET_MEMORY_MIB} MiB RAM, PostgreSQL max_connections=${POSTGRES_MAX_CONNECTIONS}; ${TOTAL_QUEUE_WORKERS} queue workers (default ${HORIZON_MAX_PROCESSES}, imports ${AUDIENCE_IMPORT_MAX_PROCESSES}, Campaign/Warmup ${CAMPAIGN_SEND_MAX_PROCESSES}, tracking ${CAMPAIGN_TRACKING_MAX_PROCESSES}, SPF ${SPF_SCAN_COORDINATOR_PROCESSES}/${SPF_COMPARE_MAX_PROCESSES}, suppression ${DROP_SUPPRESSION_MAX_PROCESSES}) and ${PHP_FPM_MAX_CHILDREN} PHP-FPM request workers."
 
 info "Cloning ${REPOSITORY#https://github.com/} (${BRANCH})..."
 install -d -o root -g www-data -m 0750 "$APP_ROOT" "$RELEASES_ROOT" "$SHARED_ROOT"
@@ -2060,6 +2292,11 @@ MAIL_FROM_NAME=AlphaLink
 HORIZON_AUTHORIZED_EMAILS="${OWNER_EMAIL}"
 HORIZON_MAX_PROCESSES=${HORIZON_MAX_PROCESSES}
 AUDIENCE_IMPORT_MAX_PROCESSES=${AUDIENCE_IMPORT_MAX_PROCESSES}
+CAMPAIGN_SEND_MAX_PROCESSES=${CAMPAIGN_SEND_MAX_PROCESSES}
+CAMPAIGN_TRACKING_MAX_PROCESSES=${CAMPAIGN_TRACKING_MAX_PROCESSES}
+SPF_SCAN_COORDINATOR_PROCESSES=${SPF_SCAN_COORDINATOR_PROCESSES}
+SPF_COMPARE_MAX_PROCESSES=${SPF_COMPARE_MAX_PROCESSES}
+DROP_SUPPRESSION_MAX_PROCESSES=${DROP_SUPPRESSION_MAX_PROCESSES}
 ENVFILE
 unset DB_PASSWORD APP_KEY CONTACT_LOOKUP_KEY
 chown root:www-data "$ENV_ROOT/.env"
@@ -2110,9 +2347,7 @@ fi
 runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php artisan alphalink:bootstrap-owner "${BOOTSTRAP_OWNER_ARGS[@]}"
 
 info 'Configuring PHP-FPM, Nginx, Horizon, and scheduler...'
-cat > "/etc/php/${PHP_VERSION}/fpm/pool.d/zz-alphalink-env.conf" <<POOL
-env[ALPHALINK_ENV_DIR] = ${ENV_ROOT}
-POOL
+configure_php_fpm_pool_capacity
 cat > "/etc/php/${PHP_VERSION}/fpm/conf.d/99-alphalink.ini" <<PHPINI
 expose_php=Off
 ; Arbitrarily large authenticated imports are staged to private disk and parsed by Horizon in chunks.
@@ -2189,27 +2424,9 @@ TimeoutStopSec=300
 [Install]
 WantedBy=multi-user.target
 UNIT
-cat > /etc/systemd/system/alphalink-drop-suppression.service <<UNIT
-[Unit]
-Description=AlphaLink drop suppression queue worker
-After=network.target postgresql.service valkey-server.service
-
-[Service]
-Type=simple
-User=www-data
-Group=www-data
-WorkingDirectory=${API_ROOT}
-Environment=ALPHALINK_ENV_DIR=${ENV_ROOT}
-ExecStart=/usr/bin/php artisan queue:work drop_suppression --queue=drop-suppression --sleep=1 --tries=1 --timeout=0 --max-time=3600
-ExecReload=/usr/bin/php artisan queue:restart
-Restart=always
-RestartSec=5
-KillSignal=SIGTERM
-TimeoutStopSec=86400
-
-[Install]
-WantedBy=multi-user.target
-UNIT
+write_suppression_worker_environment
+install_queue_worker_pool "$API_ROOT"
+configure_drop_suppression_service_unit
 configure_scheduler_service_unit
 
 install -d -o postgres -g postgres -m 0700 "$BACKUP_ROOT"

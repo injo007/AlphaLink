@@ -11,15 +11,19 @@ class Ubuntu26FreshInstallContractTest extends TestCase
     {
         $repositoryRoot = dirname(base_path(), 2);
         $installer = file_get_contents($repositoryRoot.'/install-ubuntu-26.sh');
+        $workerPool = file_get_contents(base_path('bin/alphalink-queue-worker-pool.sh'));
         $queueConfig = file_get_contents(base_path('config/queue.php'));
 
         $this->assertIsString($installer);
+        $this->assertIsString($workerPool);
         $this->assertStringContainsString('DB_CONNECTION=pgsql', $installer);
         $this->assertStringContainsString('FILESYSTEM_DISK=local', $installer);
         $this->assertStringContainsString('QUEUE_CONNECTION=redis', $installer);
         $this->assertStringContainsString('"$SHARED_ROOT/storage/app/private"', $installer);
         $this->assertStringContainsString('ln -s "$SHARED_ROOT/storage" "$RELEASE_API_ROOT/storage"', $installer);
-        $this->assertStringContainsString('queue:work drop_suppression --queue=drop-suppression', $installer);
+        $this->assertStringContainsString('queue:work drop_suppression', $workerPool);
+        $this->assertStringContainsString('DROP_SUPPRESSION_MAX_PROCESSES', $installer);
+        $this->assertStringContainsString('EnvironmentFile=${ENV_ROOT}/worker-pool.env', $installer);
         $this->assertStringContainsString('systemctl enable --now alphalink-horizon.service alphalink-drop-suppression.service', $installer);
         $this->assertSame(storage_path('app/private'), config('filesystems.disks.local.root'));
         $this->assertIsString($queueConfig);

@@ -224,6 +224,7 @@
         $isWarmupsPage = $isSeedListsPage || $isWarmupDraftPage || $isWarmupStatisticsPage;
         $isGlobalTestsPage = $routeIs('console.global-tests.index', 'console.global-tests.catalog', 'console.global-tests.test');
         $isGlobalTestHistoriesPage = $routeIs('console.global-tests.histories', 'console.global-tests.history');
+        $isCloudShellAccountsPage = $routeIs('console.global-tests.cloud-shell-accounts.*');
         $isWorkspaceProjectsPage = $routeIs('console.gcampaigns.projects');
         $isWorkspaceAccountsPage = $routeIs('console.gcampaigns.accounts');
         $isGsendPage = $isWorkspaceProjectsPage || $isWorkspaceAccountsPage;
@@ -326,9 +327,10 @@
                 ['label' => 'SEEDS', 'icon' => 'fas fa-book', 'href' => $seedListsUrl, 'active' => $isSeedListsPage],
                 ['label' => 'STATISTICS', 'icon' => 'fas fa-chart-line', 'href' => $warmupStatisticsUrl, 'active' => $isWarmupStatisticsPage],
             ]],
-            $hideDashboardForbiddenDestinations ? null : ['label' => 'GLOBAL TESTS', 'id' => 'nav-submenu-global-tests', 'icon' => 'fas fa-map-signs', 'open' => $isGlobalTestsPage || $isGlobalTestHistoriesPage, 'items' => array_values(array_filter([
+            $hideDashboardForbiddenDestinations ? null : ['label' => 'GLOBAL TESTS', 'id' => 'nav-submenu-global-tests', 'icon' => 'fas fa-map-signs', 'open' => $isGlobalTestsPage || $isGlobalTestHistoriesPage || $isCloudShellAccountsPage, 'items' => array_values(array_filter([
                 $hideDashboardForbiddenDestinations ? null : ['label' => 'SEND', 'icon' => 'fas fa-map-signs', 'href' => $globalTestsUrl, 'active' => $isGlobalTestsPage],
                 $hideDashboardForbiddenDestinations ? null : ['label' => 'HISTORIES', 'icon' => 'fas fa-eye', 'href' => $globalTestHistoriesUrl, 'active' => $isGlobalTestHistoriesPage],
+                $hideDashboardForbiddenDestinations ? null : ['label' => 'CLOUD SHELL ACCOUNTS', 'icon' => 'fab fa-google', 'href' => route('clean.console.global-tests.cloud-shell-accounts.index'), 'active' => $isCloudShellAccountsPage],
             ]))],
             ['label' => 'SERVERS', 'icon' => 'fas fa-server', 'items' => $pmtaNavigation, 'open' => $isPmtaNavigationPage],
             ['label' => 'NETWORKS', 'icon' => 'fas fa-network-wired', 'open' => $isNetworkSponsorsPage || $isNetworkOffersPage, 'items' => [
@@ -513,7 +515,7 @@
             $makeCommandOsNavGroup('OFFERS & SUPPRESSIONS', 'fas fa-tag', $offerGroupHref, $offersOrSuppressionActive, $offerItems, $offersOrSuppressionActive, 'nav-v2-offers-suppressions'),
             $makeCommandOsNavGroup('PMTA MANAGEMENT', 'fas fa-desktop', $pmtaAdminUrl, $isPmtaPage, $flattenNavigationItems($pmtaItems), $isPmtaPage, 'nav-v2-pmta-management'),
             $makeCommandOsNavGroup('AUDIENCE INTELLIGENCE', 'fas fa-users', $listsUrl, $isIspManagementPage || $isAudienceMixesPage, $audienceItems, $isIspManagementPage || $isAudienceMixesPage, 'nav-v2-audience-intelligence'),
-            $makeCommandOsNavGroup('OPERATIONS TOOLKIT', 'fas fa-toolbox', route('clean.console.tools.workspace.index'), $isTextMechanicPage || $isEncodingPage || $isSpfScannerPage || $isWorkspaceToolPage || $isGlobalTestsPage || $isGlobalTestHistoriesPage || $isSubscribersPage || $isContactsPage || $isHorizonPage || $isAppHealthPage || $isAppErrorsPage, $flattenNavigationItems($operationItems), $isGlobalTestsPage || $isGlobalTestHistoriesPage || $isTextMechanicPage || $isEncodingPage || $isSpfScannerPage || $isWorkspaceToolPage || $isSubscribersPage || $isContactsPage || $isHorizonPage || $isAppHealthPage || $isAppErrorsPage, 'nav-v2-operations-toolkit'),
+            $makeCommandOsNavGroup('OPERATIONS TOOLKIT', 'fas fa-toolbox', route('clean.console.tools.workspace.index'), $isTextMechanicPage || $isEncodingPage || $isSpfScannerPage || $isWorkspaceToolPage || $isGlobalTestsPage || $isGlobalTestHistoriesPage || $isCloudShellAccountsPage || $isSubscribersPage || $isContactsPage || $isHorizonPage || $isAppHealthPage || $isAppErrorsPage, $flattenNavigationItems($operationItems), $isGlobalTestsPage || $isGlobalTestHistoriesPage || $isCloudShellAccountsPage || $isTextMechanicPage || $isEncodingPage || $isSpfScannerPage || $isWorkspaceToolPage || $isSubscribersPage || $isContactsPage || $isHorizonPage || $isAppHealthPage || $isAppErrorsPage, 'nav-v2-operations-toolkit'),
             $makeCommandOsNavGroup('DROP CAMPAIGNS (V1)', 'fas fa-layer-group', $dropDraftsUrl, $isDropDraftPage || $isDropsMonitoringPage, $flattenNavigationItems($dropItems), $isDropDraftPage || $isDropsMonitoringPage, 'nav-v2-drop-campaigns'),
             $makeCommandOsNavGroup('WORKSPACE SETTINGS', 'fas fa-cog', $appSettingsUrl, $isAppSettingsPage || $isUsersPage || $isGlobalUsersPage || $isWorkspaceCommunicationsPage, $flattenNavigationItems($settingsItems), $isAppSettingsPage || $isUsersPage || $isGlobalUsersPage || $isWorkspaceCommunicationsPage, 'nav-v2-workspace-settings'),
             $redirectsGroup,

@@ -376,6 +376,7 @@ class AccessRolePolicy
     {
         if ($this->matchesAny($routeName, [
             'console.campaign-test-addresses.*',
+            'console.global-tests.cloud-shell-accounts.*',
             'console.campaign-tools.*',
             'console.gcampaigns.*',
             'console.miscellaneous.horizon',

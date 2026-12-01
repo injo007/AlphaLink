@@ -49,6 +49,11 @@ class Workspace extends Model
         return $this->hasMany(WorkspaceGlobalTestLog::class);
     }
 
+    public function cloudShellAccounts(): HasMany
+    {
+        return $this->hasMany(WorkspaceCloudShellAccount::class);
+    }
+
     public function drops(): HasMany
     {
         return $this->hasMany(WorkspaceDrop::class);

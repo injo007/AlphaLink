@@ -51,7 +51,10 @@
         </header>
 
         <div class="d-flex align-items-center justify-content-between flex-wrap mb-2" style="gap: 8px 16px;">
-            <a href="{{ route('console.global-tests.histories', $workspace->id) }}" class="small font-w600 global-history-link">Open global test histories</a>
+            <div class="d-flex flex-wrap align-items-center" style="gap: 1rem;">
+                <a href="{{ route('console.global-tests.histories', $workspace->id) }}" class="small font-w600 global-history-link">Open global test histories</a>
+                <a href="{{ route('console.global-tests.cloud-shell-accounts.index', $workspace->id) }}" class="small font-w600 global-history-link">Cloud Shell accounts</a>
+            </div>
             <span class="small text-muted">
                 <span class="global-status-dot {{ $senderConfigured ? 'is-ready' : 'is-unavailable' }}" aria-hidden="true"></span>
                 {{ $senderConfigured ? 'PMTA transport ready' : 'PMTA transport unavailable' }} · Max {{ config('global-tests.max_messages', 100) }} messages
@@ -251,6 +254,7 @@
                                                     <option value="ip" selected>IP</option>
                                                     <option value="vmta">VMTA</option>
                                                     <option value="smtp">SMTP</option>
+                                                    <option value="cloud_shell" disabled>CS (Live locked)</option>
                                                 </select>
                                             </div>
                                             <div class="form-group col-sm-6 col-md-2">

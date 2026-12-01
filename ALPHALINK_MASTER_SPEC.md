@@ -2,7 +2,7 @@
 
 **Authority:** AlphaLink's current product requirements, verified behavior, and explicit user decisions govern this application. Archived engineering records remain historical evidence only; they do not define current branding, workflows, or release acceptance.
 
-**Systems:** `apps/api` is AlphaLink. `baseheavy.shop` is AlphaLink production. Keep production credentials, databases, users, recipient data, and server access isolated from local fixtures and historical records.
+**Systems:** `apps/api` is AlphaLink. Current production is `https://cipherglobal.fun` on `20.237.199.185`, as configured by the root `.env` `ALPHALINK_APP_URL` and matching `SSH_HOST`; re-confirm both and the pinned host key before deployment. `baseheavy.shop` is a former AlphaLink hostname retained only in dated historical records. Keep production credentials, databases, users, recipient data, and server access isolated from local fixtures and historical records.
 
 **Product identity:** Use **AlphaLink** in product-facing copy, page titles, navigation, APIs, services, logs, and newly introduced technical identifiers. Use `alphalink` for technical names and `ALPHALINK_` for new environment variables. Do not rename persisted database or public identifiers until a reversible compatibility migration is proven.
 

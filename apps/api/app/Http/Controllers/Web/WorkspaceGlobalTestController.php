@@ -139,6 +139,13 @@ class WorkspaceGlobalTestController extends Controller
     ): JsonResponse {
         $workspace = $this->workspaceFor($request->user(), $workspace);
         abort_unless(in_array((string) $workspace->pivot->role, self::SENDING_ROLES, true), 403);
+        if (in_array(strtolower((string) $request->input('transport', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true)
+            || in_array(strtolower((string) $request->input('option', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true)) {
+            return response()->json([
+                'message' => 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.',
+                'capability' => 'blocked',
+            ], 422);
+        }
         $data = $request->validate([
             'return_path' => ['nullable', 'string'],
             'email_test' => ['required', 'array', 'min:1'],

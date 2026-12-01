@@ -1,6 +1,6 @@
 # AlphaLink
 
-AlphaLink is an independently operated application; `baseheavy.shop` is its production site. Historical audit material is retained for traceability only. AlphaLink development and operations do not access the original service or depend on its credentials, data, servers, or APIs. See [the master specification](ALPHALINK_MASTER_SPEC.md), [historical workflow matrix](docs/reference/FEATURE_MATRIX.md), and [implementation report](docs/implementation/PARITY_REPORT.md).
+AlphaLink is an independently operated application; its current production site is `https://cipherglobal.fun` on `20.237.199.185`, matching the root `.env` application URL and SSH target. `baseheavy.shop` is a former AlphaLink hostname preserved only in historical release records. Historical audit material is retained for traceability only. AlphaLink development and operations do not access the original service or depend on its credentials, data, servers, or APIs. See [the master specification](ALPHALINK_MASTER_SPEC.md), [historical workflow matrix](docs/reference/FEATURE_MATRIX.md), and [implementation report](docs/implementation/PARITY_REPORT.md).
 
 ## Current code
 

@@ -6,10 +6,16 @@ Test and queued Warmup Send now serialize through one helper. It repairs bare mu
 
 > **Archived blocker log.** Entries below are chronological engineering notes. Use the root AlphaLink progress file for current status.
 
+## 2026-12-01 Global Tests Cloud Shell route catalog — E-CS-09
+
+The Global Tests CS option previously cleared the route panels without loading any Cloud Shell account. The route catalog now supplies the signed-in user's authorized accounts for the active workspace, and the existing available/selected panels render the account email and last recorded environment state. No account or OAuth credential is provisioned to PMTA. The PMTA server selector remains visible, but PMTA handoff and CS delivery stay blocked under the unresolved supported-use/live-transport gates.
+
+PHP 8.5.13 validation passes for `GlobalTestsWorkflowTest` (16 / 120), `CloudShellAccountManagementTest` (14 / 104), and focused existing IP/SMTP/VMTA route checks (4 / 115). Node syntax, targeted Pint, and `git diff --check` pass. The full `AlphaLinkCampaignSendCatalogTest` suite remains red (45 / 882, 14 failures, 6 risky) and is not attributed to a baseline here. No OAuth API, SSH, PMTA config, SMTP, or email send ran. Keep ALPHALINK-CS-001 TESTING and live transport disabled.
+
 
 ## 2026-12-01 Cloud Shell OAuth callback — E-CS-01
 
-The configured callback path is implemented and route-tested at `/auth/google/cloudshell/callback`. The root `.env` has the dedicated Cloud Shell client settings and exact `cipherglobal.fun` callback; credentials are not exposed in this log. The production Google OAuth client’s authorized-redirect setting and an actual user consent round-trip are not independently verified. The real AlphaLink app account page has not been checked with an authenticated session. These keep OAuth runtime acceptance open. Workspace service-account synchronization is separate and its focused tests pass. Global Tests presents CS as a selectable sending option, but selecting it deliberately clears PMTA routes and disables submission; the server independently rejects crafted CS submissions before sender invocation. Cloud Shell API reads, SSH diagnostics, controlled PMTA handoff, DKIM/accounting validation, and live SMTP remain gated; do not enable those capabilities from OAuth availability alone.
+The configured callback path is implemented and route-tested at `/auth/google/cloudshell/callback`. The root `.env` has the dedicated Cloud Shell client settings and exact `cipherglobal.fun` callback; credentials are not exposed in this log. The production Google OAuth client’s authorized-redirect setting and an actual user consent round-trip are not independently verified. The real AlphaLink app account page has not been checked with an authenticated session. These keep OAuth runtime acceptance open. Workspace service-account synchronization is separate and its focused tests pass. At the E-CS-01 checkpoint, selecting CS deliberately cleared PMTA routes and disabled submission; E-CS-09 now loads authorized account choices while retaining the browser and server dispatch guards. Cloud Shell API reads, SSH diagnostics, controlled PMTA handoff, DKIM/accounting validation, and live SMTP remain gated; do not enable those capabilities from OAuth availability alone.
 
 
 ## 2026-11-28 Exact Warmup Total Send — E-CAMP-184

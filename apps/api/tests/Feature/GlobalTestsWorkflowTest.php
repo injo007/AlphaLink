@@ -10,6 +10,7 @@ use App\Models\PmtaVirtualMta;
 use App\Models\SendingDomain;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceCloudShellAccount;
 use App\Models\WorkspaceGlobalTestLog;
 use App\Services\Campaigns\AlphaLinkGlobalTestReverseDnsResolver;
 use App\Services\Campaigns\AlphaLinkGlobalTestRunner;
@@ -58,6 +59,8 @@ class GlobalTestsWorkflowTest extends TestCase
             ->assertSee('id="global-pmta-panels"', false)
             ->assertSee('id="global-projected-messages"', false)
             ->assertSee('<option value="cloud_shell">CS (verification pending)</option>', false)
+            ->assertSee('No authorized Cloud Shell account is linked to your user in this workspace.')
+            ->assertSee('Manage Cloud Shell accounts')
             ->assertDontSee('limited to one recipient')
             ->assertSee('CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.')
             ->assertSee('id="cloud-shell-lock-hint"', false);
@@ -137,6 +140,57 @@ class GlobalTestsWorkflowTest extends TestCase
             ->assertJsonCount(1, 'ips')
             ->assertJsonPath('ips.0.id', $ip->getKey())
             ->assertJsonPath('ips.0.dns', 'mta.example.test');
+    }
+
+    public function test_cloud_shell_catalog_returns_only_the_current_users_authorized_accounts_without_credentials(): void
+    {
+        $owner = $this->owner();
+        $workspace = $this->workspace($owner, 'owner');
+        $otherWorkspace = $this->workspace($owner, 'owner');
+        $otherUser = User::factory()->create(['access_role' => User::ACCESS_ROLE_OPERATOR]);
+        $workspace->users()->attach($otherUser->getKey(), ['role' => 'operator']);
+
+        $authorizedAccount = WorkspaceCloudShellAccount::factory()->create([
+            'workspace_id' => $workspace->getKey(),
+            'user_id' => $owner->getKey(),
+            'email' => 'authorized@example.test',
+            'environment_state' => 'running',
+        ]);
+        WorkspaceCloudShellAccount::factory()->create([
+            'workspace_id' => $workspace->getKey(),
+            'user_id' => $owner->getKey(),
+            'email' => 'reauthorization@example.test',
+            'authorization_status' => 'needs_reauth',
+        ]);
+        WorkspaceCloudShellAccount::factory()->create([
+            'workspace_id' => $workspace->getKey(),
+            'user_id' => $otherUser->getKey(),
+            'email' => 'another-user@example.test',
+        ]);
+        WorkspaceCloudShellAccount::factory()->create([
+            'workspace_id' => $otherWorkspace->getKey(),
+            'user_id' => $owner->getKey(),
+            'email' => 'another-workspace@example.test',
+        ]);
+
+        $this->actingAs($owner)
+            ->getJson(route('console.global-tests.catalog', [
+                $workspace->getKey(),
+                'option' => 'cloud_shell',
+            ]))
+            ->assertOk()
+            ->assertJsonCount(1, 'cloud_shell_accounts')
+            ->assertJsonPath('cloud_shell_accounts.0.id', $authorizedAccount->getKey())
+            ->assertJsonPath('cloud_shell_accounts.0.email', 'authorized@example.test')
+            ->assertJsonPath('cloud_shell_accounts.0.authorization_status', 'authorized')
+            ->assertJsonPath('cloud_shell_accounts.0.environment_state', 'running')
+            ->assertJsonMissingPath('cloud_shell_accounts.0.access_token')
+            ->assertJsonMissingPath('cloud_shell_accounts.0.refresh_token')
+            ->assertDontSee('synthetic-access-token')
+            ->assertDontSee('synthetic-refresh-token')
+            ->assertDontSee('another-user@example.test')
+            ->assertDontSee('another-workspace@example.test')
+            ->assertDontSee('reauthorization@example.test');
     }
 
     public function test_sender_output_is_saved_with_the_reference_payload_and_returned_without_page_reload(): void

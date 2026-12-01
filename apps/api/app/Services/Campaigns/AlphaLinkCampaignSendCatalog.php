@@ -14,6 +14,7 @@ use App\Models\SendingDomain;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCampaignNegative;
+use App\Models\WorkspaceCloudShellAccount;
 use App\Models\WorkspaceOffer;
 use App\Models\WorkspaceOfferAsset;
 use App\Models\WorkspaceSponsor;
@@ -239,6 +240,7 @@ class AlphaLinkCampaignSendCatalog
             ->all();
 
         $ips = collect();
+        $cloudShellAccounts = collect();
         $domainChoices = collect();
         if ($route === 'ip') {
             $ips = ManagedServerIp::query()
@@ -402,6 +404,13 @@ class AlphaLinkCampaignSendCatalog
                     ->sortBy(fn (array $row): string => $row['server_id'].'|'.$row['ip'].'|'.$row['id'])
                     ->values();
             }
+        } elseif ($route === 'cloud_shell') {
+            $cloudShellAccounts = WorkspaceCloudShellAccount::query()
+                ->where('workspace_id', $workspace->getKey())
+                ->where('user_id', $user->getKey())
+                ->where('authorization_status', 'authorized')
+                ->orderBy('email')
+                ->get(['id', 'email', 'authorization_status', 'environment_state', 'environment_observed_at']);
         }
 
         $settings = $workspace->infrastructureSettings;
@@ -531,6 +540,13 @@ class AlphaLinkCampaignSendCatalog
                         (int) $ip->virtualMta->duplicate_index,
                     )
                     : null,
+            ])->values(),
+            'cloud_shell_accounts' => $cloudShellAccounts->map(fn (WorkspaceCloudShellAccount $account): array => [
+                'id' => $account->getKey(),
+                'email' => $account->email,
+                'authorization_status' => $account->authorization_status,
+                'environment_state' => $account->environment_state,
+                'environment_observed_at' => $account->environment_observed_at?->toIso8601String(),
             ])->values(),
             'settings' => ['pmta_admin_port' => $pmtaAdminPort],
         ];

@@ -599,10 +599,14 @@
     const domainHint = byId('global-domain-route-hint');
     const catalogUrl = new URL(page.dataset.catalogUrl, window.location.origin);
     const maxMessages = Math.max(1, Number(page.dataset.maxMessages || 100));
-    const routeChoiceNames = { ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', cloud_shell: 'CS (verification pending)' };
+    const routeChoiceNames = { ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', cloud_shell: 'Cloud Shell accounts' };
     let loadedRouteMode = optionSelect.value;
 
     const formatRouteLabel = (ip, routeMode) => {
+        if (routeMode === 'cloud_shell') {
+            const environment = ip.environment_state ? `Environment ${ip.environment_state}` : 'Environment unknown';
+            return [ip.email, 'Authorized', environment].filter(Boolean).join(' | ');
+        }
         if (routeMode === 'vmta') return [ip.ip, ip.dns, ip.name || ip.pmta_name].filter(Boolean).join(' | ');
         if (routeMode === 'smtp') return [ip.ip, ip.username, ip.name, ip.dns].filter(Boolean).join(' | ');
         return [ip.ip, ip.dns, ip.username].filter(Boolean).join(' | ');
@@ -627,7 +631,7 @@
         const behavior = byId('send-route-behavior');
         if (behavior) {
             behavior.innerHTML = cloudShellLocked
-                ? 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.'
+                ? 'Choose your authorized Cloud Shell account in this route list and the PMTA server above. PMTA handoff and CS delivery remain blocked until supported-use and live-transport verification pass.'
                 : route === 'smtp'
                     ? 'Option SMTP selects the outbound relay. <code>[smtp]</code> is its username and <code>[smtp_name]</code> is its label.'
                     : route === 'vmta'
@@ -767,6 +771,9 @@
         if (descEl) descEl.textContent = `${passed} of ${checks.length} setup checks complete`;
 
         const cloudShellLocked = optionSelect.value === 'cloud_shell';
+        const cloudShellAccountCount = availableSelect.options.length + selectedSelect.options.length;
+        const emptyAccountsHint = byId('cloud-shell-account-empty');
+        if (emptyAccountsHint) emptyAccountsHint.hidden = !cloudShellLocked || cloudShellAccountCount > 0;
         const canDispatch = !cloudShellLocked && page.dataset.senderConfigured === 'true' && page.dataset.canSend === 'true' && projected <= maxMessages;
         const sendBtn = byId('send-global-test');
         if (sendBtn) {
@@ -787,6 +794,8 @@
         opt.dataset.dns = String(ip.dns || '');
         opt.dataset.vmtaDomain = String(ip.vmta_domain || '');
         opt.dataset.username = String(ip.username || '');
+        opt.dataset.email = String(ip.email || '');
+        opt.dataset.environmentState = String(ip.environment_state || '');
         return opt;
     };
 
@@ -830,12 +839,10 @@
     };
 
     const loadCatalog = async (includeServerChoices = false, preserveSelected = true) => {
-        if (optionSelect.value === 'cloud_shell') {
+        if (optionSelect.value === 'cloud_shell' && loadedRouteMode !== 'cloud_shell') {
             availableSelect.replaceChildren();
             selectedSelect.replaceChildren();
-            loadedRouteMode = 'cloud_shell';
             updateRouteCountsAndSummary();
-            return;
         }
 
         const selectedServers = [...serverSelect.selectedOptions].map((option) => option.value);
@@ -852,7 +859,18 @@
             if (!response.ok) throw new Error(result.message || 'Could not load the selected servers.');
             if (includeServerChoices) renderServerOptions(result.servers || [], selectedServers);
             else renderPmtaMonitorLinks(result.servers || []);
-            renderIpOptions(result.ips || [], preserveSelected);
+            const routeChoices = optionSelect.value === 'cloud_shell'
+                ? (result.cloud_shell_accounts || []).map((account) => ({
+                    id: account.id,
+                    email: account.email,
+                    name: account.email,
+                    environment_state: account.environment_state,
+                    server_id: '',
+                    ip: '',
+                    dns: '',
+                }))
+                : (result.ips || []);
+            renderIpOptions(routeChoices, preserveSelected);
         } catch (error) {
             showToast(error.message, 'danger');
         }

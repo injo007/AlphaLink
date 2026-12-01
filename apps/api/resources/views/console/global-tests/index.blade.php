@@ -320,6 +320,7 @@
                                                 <summary title="Route behavior"><i class="fas fa-info-circle campaign-field-icon" aria-hidden="true"></i><span class="sr-only">Route behavior</span></summary>
                                                 <small class="form-text text-info" id="send-route-behavior">Option IP sends through the selected source-IP route.</small>
                                             </details>
+                                            <small id="cloud-shell-account-empty" class="form-text text-muted mt-2" role="status" hidden>No authorized Cloud Shell account is linked to your user in this workspace. <a href="{{ route('console.global-tests.cloud-shell-accounts.index', $workspace->id) }}">Manage Cloud Shell accounts</a>.</small>
                                         </div>
 
                                         <div id="global-pmta-panels" class="row" aria-live="polite" hidden></div>

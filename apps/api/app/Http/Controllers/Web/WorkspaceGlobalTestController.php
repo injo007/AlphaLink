@@ -107,7 +107,7 @@ class WorkspaceGlobalTestController extends Controller
     {
         $workspace = $this->workspaceFor($request->user(), $workspace);
         $filters = $request->validate([
-            'option' => ['sometimes', 'string', Rule::in(['ip', 'vmta', 'smtp'])],
+            'option' => ['sometimes', 'string', Rule::in(['ip', 'vmta', 'smtp', 'cloud_shell'])],
             'type' => ['sometimes', 'string', Rule::in(['all', 'ipv4', 'ipv6'])],
             'servers' => ['sometimes', 'array'],
             'servers.*' => ['required', 'uuid', 'distinct'],
@@ -126,6 +126,7 @@ class WorkspaceGlobalTestController extends Controller
         return response()->json([
             'servers' => $options['servers'],
             'ips' => $options['ips'],
+            'cloud_shell_accounts' => $options['cloud_shell_accounts'],
         ]);
     }
 

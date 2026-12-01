@@ -63,6 +63,13 @@ Date: 2026-12-01
 - **Secret-cache correction:** The first runtime check found Laravel's cached config file at mode `0644`; it was immediately restricted. The follow-up deployment ran the bootstrap-cache permission normalizer after active config builds. The final config cache is `www-data:www-data` mode `0660`; only the PHP-FPM service account and its group can read it. Installer contract assertions cover config-cache and optimize call sites; two focused installer tests pass **2 / 11**.
 - **Still unverified:** Google Console redirect registration, real user consent/callback, actual Cloud Shell API access, and the authenticated production account page. The user-facing Cloud Shell send mode remains selectable but locked; no SSH diagnostics or message delivery ran.
 
+## Campaign routing menu CS visibility — E-CS-02 — 2026-12-01
+
+- **User evidence:** The supplied Campaign Create screenshot showed IP, VMTA, SMTP, and DOMAIN but no CS entry.
+- **Implementation:** Campaign Create now renders `CS (Global Tests only)` as a visible disabled option alongside the four existing choices, with the picker showing all five choices. A nearby link opens Global Tests. The campaign revision routing control also displays the disabled option and link. Campaign and scheduled sending cannot use CS; operator initiated CS remains in Global Tests and sending stays locked there.
+- **Validation:** The focused Campaign Create test passes (**1 test / 6 assertions**, no warnings), and the full `GlobalTestsWorkflowTest` has no failures (**14 tests / 96 assertions**, no warnings). Targeted Pint and Blade compilation pass. The broad historical Campaign Create test still fails its pre-existing assertion about the offer suppression-file message; it is not counted as passed. `git diff --check` passes.
+- **Still unverified:** The authenticated application UI through the user’s proxy was not available for a live visual check. Google consent/API use, Cloud Shell SSH diagnostics, controlled SMTP handoff, and delivery remain unverified; live transport remains locked.
+
 ## Agent update template
 - Phase / status:
 - Actual source paths inspected:

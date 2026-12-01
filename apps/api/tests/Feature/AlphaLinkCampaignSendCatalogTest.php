@@ -4503,6 +4503,26 @@ class AlphaLinkCampaignSendCatalogTest extends TestCase
         self::assertSame(0, PmtaActionHistory::query()->count());
     }
 
+    public function test_campaign_create_route_shows_cs_locked_to_global_tests(): void
+    {
+        $owner = User::factory()->create();
+        $workspace = $this->workspace($owner, 'owner');
+        $this->withoutVite();
+
+        $response = $this->actingAs($owner)->get(route('clean.console.campaigns.create', $workspace->getKey()));
+
+        $response->assertOk()
+            ->assertSee('id="send-route" name="send_setup[route_option]" class="form-control selectpicker" data-size="5" required', false)
+            ->assertSee('<option value="cloud_shell" disabled>CS (Global Tests only)</option>', false)
+            ->assertSee('Cloud Shell (CS) is reserved for operator-initiated tests.')
+            ->assertSee('Open Global Tests');
+
+        self::assertMatchesRegularExpression(
+            '/<a href="[^"]*global-tests[^"]*">Open Global Tests<\/a>/',
+            $response->getContent(),
+        );
+    }
+
     public function test_marketing_create_screen_uses_reference_sections_and_marks_unimplemented_send_steps(): void
     {
         $owner = User::factory()->create();

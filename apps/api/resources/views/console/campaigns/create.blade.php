@@ -1489,11 +1489,12 @@
                             <div class="form-row">
                                 <div class="form-group col-sm-6 col-md-2">
                                     <label for="send-route"><i class="fas fa-sitemap campaign-field-icon" aria-hidden="true"></i>Option:</label>
-                                    <select id="send-route" name="send_setup[route_option]" class="form-control selectpicker" data-size="4" required>
+                                    <select id="send-route" name="send_setup[route_option]" class="form-control selectpicker" data-size="5" required>
                                         <option value="ip" @selected($setup['route_option'] === 'ip')>IP</option>
                                         <option value="vmta" @selected($setup['route_option'] === 'vmta')>VMTA</option>
                                         <option value="smtp" @selected($setup['route_option'] === 'smtp')>SMTP</option>
                                         <option value="domain" @selected($setup['route_option'] === 'domain')>DOMAIN</option>
+                                        <option value="cloud_shell" disabled>CS (Global Tests only)</option>
                                     </select>
                                 </div>
                                 <div class="form-group col-sm-6 col-md-2">
@@ -1515,6 +1516,9 @@
                                         @endforeach
                                     </select>
                                 </div>
+                            </div>
+                            <div class="alert alert-info py-2 mb-2" role="note">
+                                Cloud Shell (CS) is reserved for operator-initiated tests. <a href="{{ route('console.global-tests.index', $workspace->id) }}">Open Global Tests</a>; campaign and scheduled sends cannot use CS.
                             </div>
                             <div class="form-group">
                                 <div class="campaign-route-pools-heading">

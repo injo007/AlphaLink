@@ -143,7 +143,7 @@ class WorkspaceGlobalTestController extends Controller
             || in_array(strtolower((string) $request->input('option', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true);
         if ($cloudShellRequested) {
             return response()->json([
-                'message' => 'CS sending is disabled until Cloud Shell use and live delivery are verified.',
+                'message' => 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.',
                 'capability' => 'blocked',
             ], 422);
         }

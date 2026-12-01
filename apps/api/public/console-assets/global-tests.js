@@ -627,7 +627,7 @@
         const behavior = byId('send-route-behavior');
         if (behavior) {
             behavior.innerHTML = cloudShellLocked
-                ? 'Cloud Shell is selectable here, but delivery is locked until its separate live transport checks pass.'
+                ? 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.'
                 : route === 'smtp'
                     ? 'Option SMTP selects the outbound relay. <code>[smtp]</code> is its username and <code>[smtp_name]</code> is its label.'
                     : route === 'vmta'
@@ -772,7 +772,7 @@
         if (sendBtn) {
             sendBtn.disabled = !canDispatch;
             sendBtn.title = cloudShellLocked
-                ? 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.'
+                ? 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.'
                 : projected > maxMessages
                 ? `Reduce this run to ${maxMessages} messages or fewer.`
                 : page.dataset.canSend !== 'true' ? 'Your role cannot dispatch Global Tests.' : '';
@@ -1142,7 +1142,7 @@
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (optionSelect.value === 'cloud_shell') {
-            const message = 'CS sending is disabled until Cloud Shell use and live delivery are verified.';
+            const message = 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.';
             setStatus(message, 'warning');
             showToast(message, 'warning');
             return;

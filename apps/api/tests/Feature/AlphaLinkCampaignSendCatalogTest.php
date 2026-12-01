@@ -4512,9 +4512,9 @@ class AlphaLinkCampaignSendCatalogTest extends TestCase
         $response = $this->actingAs($owner)->get(route('clean.console.campaigns.create', $workspace->getKey()));
 
         $response->assertOk()
-            ->assertSee('id="send-route" name="send_setup[route_option]" class="form-control selectpicker" data-size="5" required', false)
+            ->assertSee('id="send-route" name="send_setup[route_option]" class="form-control selectpicker" data-size="5" data-hide-disabled="false" required', false)
             ->assertSee('<option value="cloud_shell" disabled>CS (verification pending)</option>', false)
-            ->assertSee('CS sending is disabled until Cloud Shell use and live delivery are verified.')
+            ->assertSee('CS is unavailable for campaign and scheduled delivery. Use Global Tests for operator-initiated CS testing; live delivery is blocked pending verification.')
             ->assertSee('Open Global Tests');
 
         self::assertMatchesRegularExpression(

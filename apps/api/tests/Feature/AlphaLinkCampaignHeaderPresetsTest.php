@@ -211,8 +211,9 @@ class AlphaLinkCampaignHeaderPresetsTest extends TestCase
             ->assertSee('campaign-header-library.js')
             ->assertSee('id="revision-header"', false)
             ->assertSee('<option value="cloud_shell" disabled>CS (verification pending)</option>', false)
-            ->assertSee('CS sending is disabled until Cloud Shell use and live delivery are verified.')
-            ->assertSee('Open Global Tests');
+            ->assertSee('CS is unavailable for campaign and scheduled delivery. Use')
+            ->assertSee('for operator-initiated CS testing; live delivery is blocked pending verification.')
+            ->assertSee('Global Tests');
     }
 
     public function test_header_validation_and_workspace_role_are_enforced(): void

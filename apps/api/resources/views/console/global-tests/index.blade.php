@@ -256,7 +256,7 @@
                                                     <option value="smtp">SMTP</option>
                                                     <option value="cloud_shell">CS (verification pending)</option>
                                                 </select>
-                                                <small id="cloud-shell-lock-hint" class="form-text text-warning" role="status" hidden>CS sending is disabled until Cloud Shell use and live delivery are verified.</small>
+                                                <small id="cloud-shell-lock-hint" class="form-text text-warning" role="status" hidden>CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.</small>
                                             </div>
                                             <div class="form-group col-sm-6 col-md-2">
                                                 <label for="type"><i class="fas fa-shield-alt campaign-field-icon" aria-hidden="true"></i>Type IP:</label>

@@ -59,7 +59,7 @@ class GlobalTestsWorkflowTest extends TestCase
             ->assertSee('id="global-projected-messages"', false)
             ->assertSee('<option value="cloud_shell">CS (verification pending)</option>', false)
             ->assertDontSee('limited to one recipient')
-            ->assertSee('CS sending is disabled until Cloud Shell use and live delivery are verified.')
+            ->assertSee('CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.')
             ->assertSee('id="cloud-shell-lock-hint"', false);
     }
 
@@ -83,7 +83,7 @@ class GlobalTestsWorkflowTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonPath('capability', 'blocked')
-            ->assertJsonPath('message', 'CS sending is disabled until Cloud Shell use and live delivery are verified.');
+            ->assertJsonPath('message', 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.');
 
         $this->assertDatabaseCount('workspace_global_test_logs', 0);
     }
@@ -108,7 +108,7 @@ class GlobalTestsWorkflowTest extends TestCase
             ])
             ->assertUnprocessable()
             ->assertJsonPath('capability', 'blocked')
-            ->assertJsonPath('message', 'CS sending is disabled until Cloud Shell use and live delivery are verified.');
+            ->assertJsonPath('message', 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.');
 
         $this->assertDatabaseCount('workspace_global_test_logs', 0);
     }

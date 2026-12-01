@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCloudShellAccount;
 use App\Models\WorkspaceCloudShellAccountEvent;
+use App\Services\CloudShell\CloudShellAccountService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
@@ -174,6 +175,30 @@ class CloudShellAccountManagementTest extends TestCase
         $this->assertSame('RUNNING', WorkspaceCloudShellAccountEvent::query()->sole()->status);
         Http::assertSent(fn ($request): bool => $request->url() === 'https://cloudshell.googleapis.com/v1/users/me/environments/default'
             && $request->hasHeader('Authorization', 'Bearer synthetic-refreshed-access'));
+    }
+
+    public function test_refresh_persists_a_provider_rotated_refresh_token(): void
+    {
+        $this->enableOAuth();
+        $owner = $this->user(User::ACCESS_ROLE_OWNER);
+        $workspace = $this->workspace($owner, 'owner');
+        $account = $this->account($workspace, $owner, 'google-subject-rotated', 'rotated@example.test', [
+            'token_expires_at' => now()->subMinute(),
+        ]);
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'synthetic-refreshed-access',
+                'refresh_token' => 'synthetic-rotated-refresh-token',
+                'expires_in' => 3600,
+            ]),
+        ]);
+
+        $accessToken = app(CloudShellAccountService::class)->refreshIfNeeded($account);
+        $account->refresh();
+
+        $this->assertSame('synthetic-refreshed-access', $accessToken);
+        $this->assertSame('synthetic-rotated-refresh-token', $account->refresh_token);
+        $this->assertNotSame('synthetic-rotated-refresh-token', $account->getRawOriginal('refresh_token'));
     }
 
     public function test_provider_failure_is_reduced_to_a_safe_error_code(): void

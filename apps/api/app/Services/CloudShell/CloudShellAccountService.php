@@ -95,8 +95,12 @@ class CloudShellAccountService
             throw new CloudShellProviderException('cloud_platform_scope_missing');
         }
 
+        $rotatedRefreshToken = $payload['refresh_token'] ?? null;
         $account->forceFill([
             'access_token' => $payload['access_token'],
+            'refresh_token' => is_string($rotatedRefreshToken) && $rotatedRefreshToken !== ''
+                ? $rotatedRefreshToken
+                : $account->refresh_token,
             'token_expires_at' => now()->addSeconds((int) $payload['expires_in']),
             'authorization_status' => 'authorized',
             'last_error_code' => null,

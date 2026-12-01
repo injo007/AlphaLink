@@ -289,7 +289,7 @@
             @if ($isDrop)
                 <div class="form-row align-items-start">
                     <div class="col-sm-12 col-md-7">
-                        <div class="form-row"><div class="form-group col-sm-2"><label for="send-route">Option:</label><select id="send-route" name="send_setup[route_option]" class="form-control selectpicker"><option value="ip" @selected($selectedRoute === 'ip')>IP</option><option value="vmta" @selected($selectedRoute === 'vmta')>VMTA</option><option value="smtp" @selected($selectedRoute === 'smtp')>SMTP</option></select></div><div class="form-group col-sm-2"><label for="send-ip-type">Type IP:</label><select id="send-ip-type" name="send_setup[ip_type]" class="form-control selectpicker"><option value="all" @selected($selectedIpType === 'all')>ALL</option><option value="ipv4" @selected($selectedIpType === 'ipv4')>IPV4</option><option value="ipv6" @selected($selectedIpType === 'ipv6')>IPV6</option></select></div><div class="form-group col-sm-8"><label for="send-servers">Servers: <button type="button" id="reload-send-options" class="btn btn-link btn-sm p-0" title="Reload servers" aria-label="Reload servers"><i class="fas fa-sync"></i></button></label><select id="send-servers" name="send_setup[server_ids][]" class="form-control selectpicker" multiple data-live-search="true" data-actions-box="true" data-selected-text-format="count > 5" data-size="6">@foreach ($sendOptions['servers'] as $server)<option value="{{ $server['id'] }}" @selected(in_array((string) $server['id'], $selectedServers, true))>{{ $server['name'] }}{{ $server['id'] }} | {{ $server['ip'] }}</option>@endforeach</select></div></div>
+                        <div class="form-row"><div class="form-group col-sm-3"><label for="send-route">Option:</label><select id="send-route" name="send_setup[route_option]" class="form-control selectpicker" data-size="4"><option value="ip" @selected($selectedRoute === 'ip')>IP</option><option value="vmta" @selected($selectedRoute === 'vmta')>VMTA</option><option value="smtp" @selected($selectedRoute === 'smtp')>SMTP</option><option value="cloud_shell" disabled>CS (1-recipient test; live locked)</option></select><small class="form-text text-muted">CS is limited to one-recipient tests and remains locked; it cannot be used for Drop sends. <a href="{{ route('console.global-tests.index', $workspace->id) }}">Open Global Tests</a>.</small></div><div class="form-group col-sm-2"><label for="send-ip-type">Type IP:</label><select id="send-ip-type" name="send_setup[ip_type]" class="form-control selectpicker"><option value="all" @selected($selectedIpType === 'all')>ALL</option><option value="ipv4" @selected($selectedIpType === 'ipv4')>IPV4</option><option value="ipv6" @selected($selectedIpType === 'ipv6')>IPV6</option></select></div><div class="form-group col-sm-7"><label for="send-servers">Servers: <button type="button" id="reload-send-options" class="btn btn-link btn-sm p-0" title="Reload servers" aria-label="Reload servers"><i class="fas fa-sync"></i></button></label><select id="send-servers" name="send_setup[server_ids][]" class="form-control selectpicker" multiple data-live-search="true" data-actions-box="true" data-selected-text-format="count > 5" data-size="6">@foreach ($sendOptions['servers'] as $server)<option value="{{ $server['id'] }}" @selected(in_array((string) $server['id'], $selectedServers, true))>{{ $server['name'] }}{{ $server['id'] }} | {{ $server['ip'] }}</option>@endforeach</select></div></div>
                         @include('console.mailer-drafts.partials.send-ips', ['inputName' => 'send_setup[ip_ids][]'])
                     </div>
                     <div class="col-sm-12 col-md-5">
@@ -304,14 +304,16 @@
             @else
                 <div class="warmup-delivery-routing-box mb-4">
                     <div class="form-row align-items-end mb-3">
-                        <div class="form-group col-sm-12 col-md-2 mb-0">
+                        <div class="form-group col-sm-12 col-md-3 mb-0">
                             <label class="command-form-label font-weight-bold" for="send-route"><i class="fas fa-random mr-1 text-purple"></i> Option:</label>
                             <select id="send-route" name="route_option" class="form-control selectpicker">
                                 <option value="ip" @selected($selectedRoute === 'ip')>IP</option>
                                 <option value="vmta" @selected($selectedRoute === 'vmta')>VMTA</option>
                                 <option value="smtp" @selected($selectedRoute === 'smtp')>SMTP</option>
                                 <option value="domain" @selected($selectedRoute === 'domain')>DOMAIN</option>
+                                <option value="cloud_shell" disabled>CS (1-recipient test; live locked)</option>
                             </select>
+                            <small class="form-text text-muted">CS is limited to one-recipient tests and remains locked; it cannot be used for Warmup sends. <a href="{{ route('console.global-tests.index', $workspace->id) }}">Open Global Tests</a>.</small>
                         </div>
                         <div class="form-group col-sm-12 col-md-2 mb-0">
                             <label class="command-form-label font-weight-bold" for="send-ip-type"><i class="fas fa-network-wired mr-1 text-purple"></i> Type IP:</label>
@@ -321,7 +323,7 @@
                                 <option value="ipv6" @selected($selectedIpType === 'ipv6')>IPV6</option>
                             </select>
                         </div>
-                        <div class="form-group col-sm-12 col-md-8 mb-0">
+                        <div class="form-group col-sm-12 col-md-7 mb-0">
                             <label class="command-form-label font-weight-bold" for="send-servers">
                                 <i class="fas fa-server mr-1 text-purple"></i> Servers:
                                 <button type="button" id="reload-send-options" class="btn btn-link btn-sm p-0 ml-1 text-purple" title="Reload servers" aria-label="Reload servers"><i class="fas fa-sync-alt"></i></button>

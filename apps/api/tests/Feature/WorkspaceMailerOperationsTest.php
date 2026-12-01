@@ -166,6 +166,28 @@ class WorkspaceMailerOperationsTest extends TestCase
             ->assertOk()->assertSee('Warmup Statistics')->assertSee('No Warmup actions in this date range');
     }
 
+    public function test_drop_and_warmup_composers_render_cloud_shell_as_a_locked_route(): void
+    {
+        $this->withoutVite();
+
+        $owner = User::factory()->create();
+        $workspace = $this->workspace($owner, 'owner');
+
+        $dropComposer = $this->actingAs($owner)->get(route('console.drops.drafts.create', $workspace->getKey()));
+        $dropComposer->assertOk();
+        $dropComposerHtml = $dropComposer->getContent();
+        $this->assertStringContainsString('<option value="cloud_shell" disabled>CS (1-recipient test; live locked)</option>', $dropComposerHtml);
+        $this->assertStringContainsString('CS is limited to one-recipient tests and remains locked; it cannot be used for Drop sends.', $dropComposerHtml);
+        $this->assertStringContainsString('Open Global Tests', $dropComposerHtml);
+
+        $warmupComposer = $this->actingAs($owner)->get(route('console.warmups.create', $workspace->getKey()));
+        $warmupComposer->assertOk();
+        $warmupComposerHtml = $warmupComposer->getContent();
+        $this->assertStringContainsString('<option value="cloud_shell" disabled>CS (1-recipient test; live locked)</option>', $warmupComposerHtml);
+        $this->assertStringContainsString('CS is limited to one-recipient tests and remains locked; it cannot be used for Warmup sends.', $warmupComposerHtml);
+        $this->assertStringContainsString('Open Global Tests', $warmupComposerHtml);
+    }
+
     public function test_pmta_menu_opens_admin_and_selected_server_panel_in_new_tabs(): void
     {
         $owner = User::factory()->create();
@@ -271,6 +293,24 @@ class WorkspaceMailerOperationsTest extends TestCase
         $this->assertSame('Synthetic Drop Updated', $draft->name);
         $this->assertSame(2, $draft->revisions()->count());
         $this->assertStringContainsString('https://example.test/image.jpg', $draft->latestRevision->payload['html_body']);
+    }
+
+    public function test_drop_draft_rejects_cloud_shell_route_before_creating_a_bulk_draft(): void
+    {
+        $owner = User::factory()->create();
+        $workspace = $this->workspace($owner, 'owner');
+        $idempotencyKey = (string) Str::uuid();
+
+        $this->actingAs($owner)->post(route('console.drops.drafts.store', $workspace->getKey()), [
+            'name' => 'Blocked Cloud Shell Drop',
+            'subject' => 'Synthetic subject',
+            'html_body' => '<p>Synthetic body</p>',
+            'send_setup' => ['route_option' => 'cloud_shell'],
+            'idempotency_key' => $idempotencyKey,
+        ])->assertSessionHasErrors('send_setup.route_option');
+
+        $this->assertDatabaseMissing('campaigns', ['idempotency_key' => $idempotencyKey]);
+        $this->assertDatabaseCount('campaign_send_runs', 0);
     }
 
     public function test_drop_draft_rejects_foreign_lists_and_isp_or_country_mismatches(): void
@@ -464,7 +504,7 @@ class WorkspaceMailerOperationsTest extends TestCase
         ]);
         $this->app->instance(AlphaLinkCampaignSendCatalog::class, $catalog);
 
-        $this->actingAs($owner)->post(route('console.warmups.store', $workspace->getKey()), [
+        $payload = [
             'name' => 'Create and Send Warmup', 'return_path' => 'reply@example.test',
             'email_test_addresses_text' => 'qa@example.test',
             'header' => 'Content-Type: text/html\nFrom: sender@example.test\nSubject: Current version',
@@ -475,7 +515,17 @@ class WorkspaceMailerOperationsTest extends TestCase
             'server_ids' => [$serverId], 'ip_ids' => [$routeId],
             'idempotency_key' => (string) Str::uuid(), 'send_idempotency_key' => (string) Str::uuid(),
             'submission_intent' => 'create_send',
-        ])->assertRedirect(route('clean.console.warmups.index'))->assertSessionHasNoErrors();
+        ];
+        $invalidCloudShellPayload = $payload;
+        $invalidCloudShellPayload['route_option'] = 'cloud_shell';
+        $invalidCloudShellPayload['idempotency_key'] = (string) Str::uuid();
+        $invalidCloudShellPayload['send_idempotency_key'] = (string) Str::uuid();
+        $this->actingAs($owner)->post(route('console.warmups.store', $workspace->getKey()), $invalidCloudShellPayload)
+            ->assertSessionHasErrors('route_option');
+        $this->assertDatabaseMissing('campaigns', ['idempotency_key' => $invalidCloudShellPayload['idempotency_key']]);
+
+        $this->actingAs($owner)->post(route('console.warmups.store', $workspace->getKey()), $payload)
+            ->assertRedirect(route('clean.console.warmups.index'))->assertSessionHasNoErrors();
 
         $campaign = Campaign::query()->where('workspace_id', $workspace->getKey())->where('kind', 'warmup')->firstOrFail();
         $campaign->load('latestRevision');

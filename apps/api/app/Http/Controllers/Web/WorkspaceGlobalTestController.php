@@ -139,8 +139,17 @@ class WorkspaceGlobalTestController extends Controller
     ): JsonResponse {
         $workspace = $this->workspaceFor($request->user(), $workspace);
         abort_unless(in_array((string) $workspace->pivot->role, self::SENDING_ROLES, true), 403);
-        if (in_array(strtolower((string) $request->input('transport', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true)
-            || in_array(strtolower((string) $request->input('option', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true)) {
+        $cloudShellRequested = in_array(strtolower((string) $request->input('transport', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true)
+            || in_array(strtolower((string) $request->input('option', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true);
+        if ($cloudShellRequested) {
+            $recipients = $request->input('email_test');
+            if (is_array($recipients) && count($recipients) > config('cloud-shell.max_test_recipients', 1)) {
+                return response()->json([
+                    'message' => 'Cloud Shell tests are limited to one recipient per submission.',
+                    'capability' => 'recipient_limit_exceeded',
+                ], 422);
+            }
+
             return response()->json([
                 'message' => 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.',
                 'capability' => 'blocked',

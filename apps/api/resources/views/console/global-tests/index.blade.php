@@ -39,6 +39,7 @@
          data-pmta-admin-url="{{ route('console.pmta-admin.index', $workspace->id) }}"
          data-pmta-admin-port="{{ $pmtaAdminPort }}"
          data-max-messages="{{ config('global-tests.max_messages', 100) }}"
+         data-cloud-shell-max-recipients="{{ config('cloud-shell.max_test_recipients', 1) }}"
          data-sender-configured="{{ $senderConfigured ? 'true' : 'false' }}"
          data-can-send="{{ in_array((string) $workspace->pivot->role, ['owner', 'admin', 'operator'], true) ? 'true' : 'false' }}">
 
@@ -254,9 +255,9 @@
                                                     <option value="ip" selected>IP</option>
                                                     <option value="vmta">VMTA</option>
                                                     <option value="smtp">SMTP</option>
-                                                    <option value="cloud_shell">CS (Live locked)</option>
+                                                    <option value="cloud_shell">CS (1 recipient; live locked)</option>
                                                 </select>
-                                                <small id="cloud-shell-lock-hint" class="form-text text-warning" role="status" hidden>Cloud Shell is available as a sending option, but delivery is locked pending separate verification.</small>
+                                                <small id="cloud-shell-lock-hint" class="form-text text-warning" role="status" hidden>CS test submissions are limited to one recipient. Live delivery remains locked pending separate verification.</small>
                                             </div>
                                             <div class="form-group col-sm-6 col-md-2">
                                                 <label for="type"><i class="fas fa-shield-alt campaign-field-icon" aria-hidden="true"></i>Type IP:</label>

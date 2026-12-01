@@ -151,6 +151,8 @@ class AlphaLinkCampaignHeaderPresetsTest extends TestCase
 
     public function test_headers_are_workspace_scoped_and_campaign_forms_wire_the_library_for_create_and_revision(): void
     {
+        $this->withoutVite();
+
         $otherOwner = User::factory()->create();
         $otherWorkspace = Workspace::query()->create([
             'name' => 'Other header workspace',
@@ -191,6 +193,7 @@ class AlphaLinkCampaignHeaderPresetsTest extends TestCase
             'return_path' => '[rnd]@[domain]',
             'email_tests' => ['qa@example.test'],
             'header' => "MIME-version: 1.0\nSubject: [subject]",
+            'send_setup' => [],
         ];
         $campaign->revisions()->create([
             'revision_number' => 1,
@@ -206,7 +209,10 @@ class AlphaLinkCampaignHeaderPresetsTest extends TestCase
             ->assertOk()
             ->assertSee('Saved Headers:')
             ->assertSee('campaign-header-library.js')
-            ->assertSee('id="revision-header"', false);
+            ->assertSee('id="revision-header"', false)
+            ->assertSee('<option value="cloud_shell" disabled>CS (1-recipient test; live locked)</option>', false)
+            ->assertSee('CS testing is limited to one recipient and remains locked while live transport is unverified.')
+            ->assertSee('Open Global Tests');
     }
 
     public function test_header_validation_and_workspace_role_are_enforced(): void

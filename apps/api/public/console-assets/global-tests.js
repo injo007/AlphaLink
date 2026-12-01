@@ -599,6 +599,7 @@
     const domainHint = byId('global-domain-route-hint');
     const catalogUrl = new URL(page.dataset.catalogUrl, window.location.origin);
     const maxMessages = Math.max(1, Number(page.dataset.maxMessages || 100));
+    const maxCloudShellRecipients = Math.max(1, Number(page.dataset.cloudShellMaxRecipients || 1));
     const routeChoiceNames = { ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', cloud_shell: 'Cloud Shell (locked)' };
     let loadedRouteMode = optionSelect.value;
 
@@ -1142,6 +1143,13 @@
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (optionSelect.value === 'cloud_shell') {
+            const emailTests = parsedEmailLines();
+            if (emailTests.length > maxCloudShellRecipients) {
+                const message = `CS test submissions are limited to ${maxCloudShellRecipients} recipient.`;
+                setStatus(message, 'warning');
+                showToast(message, 'warning');
+                return;
+            }
             const message = 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.';
             setStatus(message, 'warning');
             showToast(message, 'warning');

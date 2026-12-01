@@ -1494,8 +1494,9 @@
                                         <option value="vmta" @selected($setup['route_option'] === 'vmta')>VMTA</option>
                                         <option value="smtp" @selected($setup['route_option'] === 'smtp')>SMTP</option>
                                         <option value="domain" @selected($setup['route_option'] === 'domain')>DOMAIN</option>
-                                        <option value="cloud_shell" disabled>CS (Global Tests only)</option>
+                                        <option value="cloud_shell" disabled>CS (1-recipient test; live locked)</option>
                                     </select>
+                                    <small class="form-text text-muted">CS testing is limited to one recipient and remains locked while live transport is unverified.</small>
                                 </div>
                                 <div class="form-group col-sm-6 col-md-2">
                                     <label for="send-ip-type"><i class="fas fa-shield-alt campaign-field-icon" aria-hidden="true"></i>Type IP:</label>

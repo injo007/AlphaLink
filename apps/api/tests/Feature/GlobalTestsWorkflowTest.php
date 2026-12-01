@@ -57,7 +57,9 @@ class GlobalTestsWorkflowTest extends TestCase
             ->assertSee('id="global-server-search-dialog"', false)
             ->assertSee('id="global-pmta-panels"', false)
             ->assertSee('id="global-projected-messages"', false)
-            ->assertSee('<option value="cloud_shell">CS (Live locked)</option>', false)
+            ->assertSee('data-cloud-shell-max-recipients="1"', false)
+            ->assertSee('<option value="cloud_shell">CS (1 recipient; live locked)</option>', false)
+            ->assertSee('CS test submissions are limited to one recipient.', false)
             ->assertSee('id="cloud-shell-lock-hint"', false);
     }
 
@@ -73,10 +75,32 @@ class GlobalTestsWorkflowTest extends TestCase
         $this->actingAs($owner)
             ->postJson(route('console.global-tests.test', $workspace->getKey()), [
                 'option' => 'cloud_shell',
+                'email_test' => ['test@example.test'],
             ])
             ->assertStatus(422)
             ->assertJsonPath('capability', 'blocked')
             ->assertJsonPath('message', 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.');
+
+        $this->assertDatabaseCount('workspace_global_test_logs', 0);
+    }
+
+    public function test_cloud_shell_test_rejects_multiple_recipients_before_transport_lock(): void
+    {
+        $owner = $this->owner();
+        $workspace = $this->workspace($owner, 'owner');
+
+        $runner = Mockery::mock(AlphaLinkGlobalTestRunner::class);
+        $runner->shouldNotReceive('run');
+        $this->app->instance(AlphaLinkGlobalTestRunner::class, $runner);
+
+        $this->actingAs($owner)
+            ->postJson(route('console.global-tests.test', $workspace->getKey()), [
+                'option' => 'cloud_shell',
+                'email_test' => ['first@example.test', 'second@example.test'],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('capability', 'recipient_limit_exceeded')
+            ->assertJsonPath('message', 'Cloud Shell tests are limited to one recipient per submission.');
 
         $this->assertDatabaseCount('workspace_global_test_logs', 0);
     }

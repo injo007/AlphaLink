@@ -876,3 +876,8 @@ Do not claim Send Type is complete or deploy a “fully fixed” result until an
 ## 2026-11-28 Warmup CRLF corruption — E-CAMP-186
 
 Read-only inspection of the latest AlphaLink Warmup revision found 10 saved header and 6 body CRLF pairs; production serialization produced 16 doubled-carriage-return sequences. The shared serializer and queued builder each reprocessed generated CRLF. E-CAMP-186 corrects both and adds focused synthetic regression coverage. Live mailbox delivery has not yet been observed; keep Warmup TESTING and historic DMS-WARMUP-001 INVESTIGATING.
+
+
+## 2026-12-01 One-recipient CS test limit — E-CS-03
+
+Global Tests now enforces a one-recipient maximum before the live-transport lock. The cap reduces the requested test size but does not establish a supported send path. Campaign, scheduled, Drop, Warmup, and bulk dispatch remain unavailable for CS; Drop and Warmup server routes reject forged CS values before persistence or queueing. OAuth consent, live Cloud Shell API/SSH diagnostics, trusted host identity, controlled sink/accounting/DKIM evidence, recipient authorization policy, and supported-use confirmation remain unverified. Do not enable final-hop delivery from this cap or the read-only environment endpoint.

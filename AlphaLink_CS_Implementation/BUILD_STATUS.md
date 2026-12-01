@@ -79,3 +79,11 @@ Date: 2026-12-01
 - Remaining blockers:
 - Rollback / cleanup:
 - Next authorized phase:
+
+
+## One-recipient CS test cap — E-CS-03 — 2026-12-01
+
+- **User direction:** CS should appear across sending-option surfaces and be used for very small sends. The cap is set to one recipient per CS test submission. This scope update does not unlock campaign, scheduled, or bulk dispatch.
+- **Implementation:** `config/cloud-shell.php` sets `max_test_recipients=1`. Global Tests shows the cap beside CS, checks it in the browser, and enforces it again in `WorkspaceGlobalTestController` before the hard live-transport rejection. Campaign Create, campaign revision, Drop, and Warmup routing controls all display CS with the same cap notice; it stays disabled in Campaign, Drop, and Warmup. Those backend validators continue rejecting CS before draft persistence or queuing. Existing IP, VMTA, SMTP, and DOMAIN behavior is unchanged. `live_transport_enabled` remains false.
+- **Validation:** `GlobalTestsWorkflowTest.php` passes **15 tests / 103 assertions**, including one recipient remaining blocked, two recipients rejected before the transport lock, no sender invocation, and no history persistence. Focused Campaign Create and revision view tests pass **1 / 6** and **1 / 15 assertions**. The focused Drop/Warmup route-render test passes **1 / 8**, Drop CS rejection passes **1 / 4**, and Warmup forged-route plus normal create/send regression passes **1 / 26**. Tests use synthetic workspace fixtures; no live transport or message delivery was attempted.
+- **Still open:** CS end-to-end handoff, authorized interactive diagnostics, verified recipient policy, mock transport, Google OAuth consent/API, authenticated production UI, and supported-use/live transport validation. CS remains visible and locked; do not mark core or transport gates complete. No deployment has been made for this slice yet.

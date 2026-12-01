@@ -9,7 +9,7 @@ Date: 2026-12-01
 | Stage 1A mock | Gemini reported partial pass; retry behavior issue discovered |
 | Stage 1B mock | Gemini reported corrected behavior and basic locking pass |
 | Repository audit by implementing agent | COMPLETE; see baseline and evidence below |
-| OAuth account management | IMPLEMENTED with synthetic HTTP coverage; dedicated GOOGLE_CS_* settings are present in protected environment; real consent and Google Console redirect setup remain unverified |
+| OAuth account management | IMPLEMENTED with synthetic HTTP coverage; dedicated GOOGLE_CS_* settings are present in the protected AlphaLink backend environment; real consent and Google Console redirect setup remain unverified |
 | Read-only Cloud Shell environment inspection | IMPLEMENTED with synthetic HTTP coverage; live API inspection not run |
 | Controlled mock integration | BLOCKED pending an isolated, supported PMTA-to-controlled-sink handoff |
 | CS core acceptance | NOT MET; interactive SSH diagnostics and real OAuth/app checks remain open |
@@ -17,7 +17,7 @@ Date: 2026-12-01
 
 ## Implementing-agent baseline — 2026-12-01
 
-- **Current AlphaLink deployment target:** `https://cipherglobal.fun` at `20.237.199.185`, confirmed by the root `.env` application URL and matching SSH target; this supersedes the former `baseheavy.shop` references in the historical Gemini notes. No production deployment has yet been run for this slice.
+- **Current AlphaLink deployment target:** `https://cipherglobal.fun` at `20.237.199.185`, confirmed by the root `.env` application URL and matching SSH target; this supersedes the former `baseheavy.shop` references in the historical Gemini notes. Initial production release `6418c94cc04b53a1c687939accf6e7829b309443` is active; a follow-up installer permission fix is prepared for redeployment.
 
 - **Phase / status:** Phase 0 audit complete; safe Phase 1 account management and read-only portion of Phase 2 are implemented and under test. CS core acceptance is not met.
 - **Repository:** Worked in `/media/akmed/4CF25768F25754F43/Alphalink`, the checkout containing this package and the referenced `.env` symlink. It is branch `codex/alphalink-fresh-install`, HEAD `d0903f17d837673e42a868213dfd6a016e8f6c1c`, remote `origin` points to the AlphaLink GitHub repository. A separate checkout was the initial shell directory and was not used for changes.
@@ -54,6 +54,14 @@ Date: 2026-12-01
 - **Transport gate:** The send button becomes disabled for CS, and the browser submit handler stops without a request. The controller independently returns HTTP 422 for forged `cloud_shell`/CS requests before invoking either sender; the test confirms no history row is created. `live_transport_enabled` remains hard-coded false.
 - **Validation:** `GlobalTestsWorkflowTest.php` passes **14 tests / 96 assertions**, including rendered selectable option and forged-request rejection. `CloudShellAccountManagementTest.php` passes **13 / 101** and four focused Workspace service-account sync tests pass **4 / 37**. PHP lint and Pint pass; Node `--check` passes for `global-tests.js`; `git diff --check` passes.
 - **Still unverified:** The production authenticated browser view, actual Google consent/API use, and every live CS delivery capability. This option is discoverable/selectable only; it does not send.
+
+## AlphaLink production OAuth configuration check — 2026-12-01
+
+- **Deployment:** Commits `ce418dca637a17a76ec475397dbc30c30dd2d28f` and `6418c94cc04b53a1c687939accf6e7829b309443` were pushed to GitHub `master` and the guarded installer deployed `6418c94cc04b53a1c687939accf6e7829b309443` to the confirmed `cipherglobal.fun` server. The account-table migration completed; the installer’s server-local HTTPS health check passed.
+- **Environment:** Dedicated Cloud Shell settings were copied from the protected local environment into `/etc/alphalink/.env` through an atomic write. The file remains `root:www-data` mode `0640`; values are omitted from this report. Laravel runtime reports OAuth enabled, the app host and configured callback host both `cipherglobal.fun`, callback path `/auth/google/cloudshell/callback`, and `live_transport_enabled=false`.
+- **Route and health:** The deployed Laravel route list confirms the named callback, GET method, and web/auth/active-user/session-authentication/20-per-minute middleware. PHP-FPM, Horizon, suppression, and scheduler services are active; server-local HTTPS `/up` returns **200**.
+- **Secret-cache correction:** The first runtime check found Laravel's cached config file at mode `0644`. It was immediately changed to `www-data:www-data` mode `0660`. The installer now calls its existing bootstrap-cache permission normalizer after active config builds (config cache and optimize), and contract assertions cover these call sites; deployment of this persistence fix and its final mode check are next.
+- **Still unverified:** Google Console redirect registration, real user consent/callback, actual Cloud Shell API access, and the authenticated production account page. The user-facing Cloud Shell send mode remains selectable but locked; no SSH diagnostics or message delivery ran.
 
 ## Agent update template
 - Phase / status:

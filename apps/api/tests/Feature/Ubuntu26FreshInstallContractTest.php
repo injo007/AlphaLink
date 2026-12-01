@@ -134,6 +134,27 @@ class Ubuntu26FreshInstallContractTest extends TestCase
         $this->assertStringContainsString("normalize_shared_storage_permissions\ninstall -d -o www-data -g www-data -m 0700", $installer);
     }
 
+    public function test_every_active_configuration_cache_build_restores_protected_permissions(): void
+    {
+        $repositoryRoot = dirname(base_path(), 2);
+        $installer = file_get_contents($repositoryRoot.'/install-ubuntu-26.sh');
+
+        $this->assertIsString($installer);
+        $this->assertSame(2, substr_count(
+            $installer,
+            'php "$API_ROOT/artisan" optimize'."\n    normalize_release_bootstrap_cache_permissions \"\$API_ROOT/bootstrap/cache\"",
+        ));
+        $this->assertStringContainsString(
+            'php "$API_ROOT/artisan" config:cache --no-interaction'."\n    normalize_release_bootstrap_cache_permissions \"\$API_ROOT/bootstrap/cache\"",
+            $installer,
+        );
+        $this->assertStringContainsString(
+            'php artisan optimize'."\nnormalize_release_bootstrap_cache_permissions \"\$API_ROOT/bootstrap/cache\"",
+            $installer,
+        );
+        $this->assertStringContainsString('find "$cache_root" -type f -exec chmod 0660 {} +', $installer);
+    }
+
     public function test_private_runtime_directories_keep_owner_only_modes_across_install_deploy_and_resume(): void
     {
         $repositoryRoot = dirname(base_path(), 2);

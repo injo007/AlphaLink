@@ -921,6 +921,7 @@ configure_install_assets() {
     reconcile_repository_install_assets "$SOURCE_ROOT" "$(basename "$(readlink -f "$CURRENT_ROOT")")"
     write_install_assets_environment
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" config:cache --no-interaction
+    normalize_release_bootstrap_cache_permissions "$API_ROOT/bootstrap/cache"
     systemctl reload php8.5-fpm
     info "Private AlphaLink installation assets are staged at ${INSTALL_ASSETS_ROOT}. The application will still verify every selected file, reviewed digest, template, and target compatibility before an install can run."
 }
@@ -1331,6 +1332,7 @@ deploy_release() {
     systemctl daemon-reload
     enable_install_execution_gates
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" optimize
+    normalize_release_bootstrap_cache_permissions "$API_ROOT/bootstrap/cache"
     verify_install_execution_gates
     stage_repository_install_assets_from_revision "$SOURCE_ROOT" "$release_sha"
     verify_active_reviewed_install_assets
@@ -1545,6 +1547,7 @@ resume_initial_install() {
     systemctl daemon-reload
     enable_install_execution_gates
     runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php "$API_ROOT/artisan" optimize
+    normalize_release_bootstrap_cache_permissions "$API_ROOT/bootstrap/cache"
     verify_install_execution_gates
     trap - ERR
     migrations_started=0
@@ -2474,6 +2477,7 @@ find "$RELEASE_PATH" -type f -exec chmod 0640 {} +
 chmod 0750 "$APP_ROOT" "$RELEASES_ROOT" "$SHARED_ROOT" "$API_ROOT"
 
 runuser -u www-data -- env ALPHALINK_ENV_DIR="$ENV_ROOT" php artisan optimize
+normalize_release_bootstrap_cache_permissions "$API_ROOT/bootstrap/cache"
 verify_install_execution_gates
 nginx -t
 systemctl daemon-reload

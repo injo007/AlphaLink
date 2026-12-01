@@ -1,5 +1,10 @@
 # AlphaLink parity report
 
+
+## Cloud Shell individual-account OAuth — E-CS-01 (2026-12-01)
+
+The AlphaLink-only account flow now uses the Google Cloud Shell OAuth credentials from dedicated backend environment keys and a fixed `/auth/google/cloudshell/callback` route. Callback state is single-use and bound to the initiating user and workspace, and the redirect URI is validated against the configured `APP_URL`. Reauthorization retains the same operator/workspace identity; refresh, revocation, encrypted tokens, and audit events remain separate from Workspace service-account sync. Global Tests exposes CS as a selectable option beside IP, VMTA, and SMTP; the Domain picker remains separate. Choosing CS clears PMTA routes, disables the send button, and displays a lock explanation. Its submit handler stops locally, and a crafted server request returns HTTP 422 before any sender and creates no history row. PHPUnit passes **13 tests / 101 assertions** for Cloud Shell account behavior, **14 / 96** for Global Tests and **4 / 37** for focused Workspace service-account sync behavior. Route registration, PHP syntax, Pint, JavaScript syntax, and diff checks pass. The protected `.env` contains the requested callback and dedicated CS client key names; values are not recorded. No real Google consent or API call and no authenticated production app check ran. Historical DMS has no evidenced Cloud Shell account workflow, so historical compatibility is UNKNOWN; keep ALPHALINK-CS-001 TESTING. Live transport remains locked.
+
 ## Shared Seed Lists in Warmup — E-IAM-24 (2026-11-30)
 
 AlphaLink Warmup editors now list every active workspace Seed List for a member with Seed Lists View, including lists created by other members. Save validation, recipient preview, and send preparation use the same workspace scope. Recipient preview additionally requires Warmups Manage. Existing list mutation ownership gates remain. This fixes the reported Mailer picker inconsistency; DMS ownership parity and authenticated production interaction remain UNKNOWN. Keep DMS-SEED-001 TESTING.

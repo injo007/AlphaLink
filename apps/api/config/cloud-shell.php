@@ -1,9 +1,10 @@
 <?php
 
 return [
-    'enabled' => (bool) env('CLOUD_SHELL_ENABLED', false),
-    'client_id' => env('CLOUD_SHELL_OAUTH_CLIENT_ID'),
-    'client_secret' => env('CLOUD_SHELL_OAUTH_CLIENT_SECRET'),
+    'enabled' => (bool) env('GOOGLE_CS_ENABLED', false),
+    'client_id' => env('GOOGLE_CS_CLIENT_ID'),
+    'client_secret' => env('GOOGLE_CS_CLIENT_SECRET'),
+    'redirect_uri' => env('GOOGLE_CS_REDIRECT_URI'),
     'authorization_endpoint' => 'https://accounts.google.com/o/oauth2/v2/auth',
     'token_endpoint' => 'https://oauth2.googleapis.com/token',
     'revocation_endpoint' => 'https://oauth2.googleapis.com/revoke',

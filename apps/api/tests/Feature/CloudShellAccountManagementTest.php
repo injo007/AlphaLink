@@ -69,6 +69,23 @@ class CloudShellAccountManagementTest extends TestCase
             ->assertOk();
     }
 
+    public function test_callback_requires_an_authenticated_session_and_mismatched_redirect_host_disables_oauth(): void
+    {
+        $this->get(route('google.cloudshell.callback', ['state' => 'invalid-state', 'code' => 'synthetic-code']))
+            ->assertRedirect(route('login'));
+
+        $this->enableOAuth();
+        config(['cloud-shell.redirect_uri' => 'https://other.example.test/auth/google/cloudshell/callback']);
+        $owner = $this->user(User::ACCESS_ROLE_OWNER);
+        $workspace = $this->workspace($owner, 'owner');
+
+        $this->actingAs($owner)
+            ->get(route('console.global-tests.cloud-shell-accounts.connect', $workspace->getKey()))
+            ->assertServerError();
+
+        Http::assertNothingSent();
+    }
+
     public function test_oauth_uses_state_pkce_and_cloud_platform_scope_then_encrypts_tokens(): void
     {
         $this->enableOAuth();
@@ -79,6 +96,8 @@ class CloudShellAccountManagementTest extends TestCase
             ->assertRedirect();
         parse_str((string) parse_url($start->headers->get('Location'), PHP_URL_QUERY), $parameters);
 
+        $this->assertSame('/auth/google/cloudshell/callback', route('google.cloudshell.callback', [], false));
+        $this->assertSame('https://app.example.test/auth/google/cloudshell/callback', $parameters['redirect_uri'] ?? null);
         $this->assertSame('code', $parameters['response_type'] ?? null);
         $this->assertSame('S256', $parameters['code_challenge_method'] ?? null);
         $this->assertSame('consent', $parameters['prompt'] ?? null);
@@ -102,9 +121,7 @@ class CloudShellAccountManagementTest extends TestCase
             ]),
         ]);
 
-        $this->get(route('console.global-tests.cloud-shell-accounts.callback', [
-            $workspace->getKey(), 'state' => $parameters['state'], 'code' => 'synthetic-code',
-        ]))->assertRedirect($this->cleanWorkspaceUrl(route('console.global-tests.cloud-shell-accounts.index', $workspace->getKey())));
+        $this->get(route('google.cloudshell.callback', ['state' => $parameters['state'], 'code' => 'synthetic-code']))->assertRedirect($this->cleanWorkspaceUrl(route('console.global-tests.cloud-shell-accounts.index', $workspace->getKey())));
 
         $account = WorkspaceCloudShellAccount::query()->sole();
         $this->assertSame($workspace->getKey(), $account->workspace_id);
@@ -249,18 +266,55 @@ class CloudShellAccountManagementTest extends TestCase
             ]),
         ]);
 
-        $this->get(route('console.global-tests.cloud-shell-accounts.callback', [
-            $workspace->getKey(), 'state' => $firstParameters['state'], 'code' => 'synthetic-no-scope-code',
-        ]))->assertSessionHas('error', 'The Google grant does not include the required Cloud Shell scope. Reauthorize after the app owner reviews the OAuth client.');
+        $this->get(route('google.cloudshell.callback', ['state' => $firstParameters['state'], 'code' => 'synthetic-no-scope-code']))->assertSessionHas('error', 'The Google grant does not include the required Cloud Shell scope. Reauthorize after the app owner reviews the OAuth client.');
         $this->assertSame(0, WorkspaceCloudShellAccount::query()->count());
 
         $secondStart = $this->get(route('console.global-tests.cloud-shell-accounts.connect', $workspace->getKey()))->assertRedirect();
         parse_str((string) parse_url($secondStart->headers->get('Location'), PHP_URL_QUERY), $secondParameters);
-        $this->get(route('console.global-tests.cloud-shell-accounts.callback', [
-            $workspace->getKey(), 'state' => $secondParameters['state'], 'code' => 'synthetic-unverified-code',
-        ]))->assertSessionHas('error', 'Google authorization or Cloud Shell inspection failed. Provider details and credentials were discarded.');
+        $this->get(route('google.cloudshell.callback', ['state' => $secondParameters['state'], 'code' => 'synthetic-unverified-code']))->assertSessionHas('error', 'Google authorization or Cloud Shell inspection failed. Provider details and credentials were discarded.');
         $this->assertSame(0, WorkspaceCloudShellAccount::query()->count());
         Http::assertSentCount(3);
+    }
+
+    public function test_reauthorization_updates_the_same_account_and_keeps_its_refresh_token_when_google_omits_one(): void
+    {
+        $this->enableOAuth();
+        $owner = $this->user(User::ACCESS_ROLE_OWNER);
+        $workspace = $this->workspace($owner, 'owner');
+        $account = $this->account($workspace, $owner, 'reauthorize-subject', 'reauthorize@example.test', [
+            'access_token' => null,
+            'token_expires_at' => null,
+            'authorization_status' => 'needs_reauth',
+        ]);
+        $start = $this->actingAs($owner)
+            ->get(route('console.global-tests.cloud-shell-accounts.connect', [
+                $workspace->getKey(), 'account' => $account->getKey(),
+            ]))
+            ->assertRedirect();
+        parse_str((string) parse_url($start->headers->get('Location'), PHP_URL_QUERY), $parameters);
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'synthetic-reauthorized-access',
+                'expires_in' => 3600,
+                'scope' => 'openid email https://www.googleapis.com/auth/cloud-platform',
+            ]),
+            'https://openidconnect.googleapis.com/v1/userinfo' => Http::response([
+                'sub' => 'reauthorize-subject', 'email' => 'reauthorize@example.test', 'email_verified' => true,
+            ]),
+        ]);
+
+        $this->get(route('google.cloudshell.callback', [
+            'state' => $parameters['state'], 'code' => 'synthetic-reauthorize-code',
+        ]))->assertRedirect($this->cleanWorkspaceUrl(route('console.global-tests.cloud-shell-accounts.index', $workspace->getKey())));
+
+        $account->refresh();
+        $this->assertSame(1, WorkspaceCloudShellAccount::query()->count());
+        $this->assertSame('synthetic-reauthorized-access', $account->access_token);
+        $this->assertSame('synthetic-refresh-token', $account->refresh_token);
+        $this->assertSame('authorized', $account->authorization_status);
+        $this->assertSame('oauth_reauthorized', WorkspaceCloudShellAccountEvent::query()->sole()->event);
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://oauth2.googleapis.com/token'
+            && $request['redirect_uri'] === 'https://app.example.test/auth/google/cloudshell/callback');
     }
 
     public function test_disconnect_clears_tokens_and_does_not_change_a_different_operators_account(): void
@@ -313,9 +367,7 @@ class CloudShellAccountManagementTest extends TestCase
             ]),
         ]);
 
-        $this->get(route('console.global-tests.cloud-shell-accounts.callback', [
-            $workspace->getKey(), 'state' => $parameters['state'], 'code' => 'synthetic-code',
-        ]))->assertSessionHas('error', 'That Google identity is already linked to another operator in this workspace. Each operator must use an independent Google identity.');
+        $this->get(route('google.cloudshell.callback', ['state' => $parameters['state'], 'code' => 'synthetic-code']))->assertSessionHas('error', 'That Google identity is already linked to another operator in this workspace. Each operator must use an independent Google identity.');
 
         $this->assertSame(1, WorkspaceCloudShellAccount::query()->count());
         $this->assertSame($owner->getKey(), WorkspaceCloudShellAccount::query()->sole()->user_id);
@@ -343,6 +395,7 @@ class CloudShellAccountManagementTest extends TestCase
             'cloud-shell.client_id' => 'synthetic-client-id',
             'cloud-shell.client_secret' => 'synthetic-client-secret',
             'app.url' => 'https://app.example.test',
+            'cloud-shell.redirect_uri' => null,
         ]);
     }
 

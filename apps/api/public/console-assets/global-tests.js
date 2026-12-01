@@ -599,7 +599,7 @@
     const domainHint = byId('global-domain-route-hint');
     const catalogUrl = new URL(page.dataset.catalogUrl, window.location.origin);
     const maxMessages = Math.max(1, Number(page.dataset.maxMessages || 100));
-    const routeChoiceNames = { ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes' };
+    const routeChoiceNames = { ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', cloud_shell: 'Cloud Shell (locked)' };
     let loadedRouteMode = optionSelect.value;
 
     const formatRouteLabel = (ip, routeMode) => {
@@ -611,6 +611,9 @@
     const syncRouteChoiceLabels = () => {
         const route = optionSelect.value || 'ip';
         const routeName = routeChoiceNames[route] || 'IPs';
+        const cloudShellLocked = route === 'cloud_shell';
+        const cloudShellLockHint = byId('cloud-shell-lock-hint');
+        if (cloudShellLockHint) cloudShellLockHint.hidden = !cloudShellLocked;
         byId('send-route-choice-heading').textContent = routeName;
         byId('send-ips-available-label').textContent = `Available ${routeName}`;
         byId('send-ips-selected-label').textContent = `Selected ${routeName}`;
@@ -623,11 +626,13 @@
 
         const behavior = byId('send-route-behavior');
         if (behavior) {
-            behavior.innerHTML = route === 'smtp'
-                ? 'Option SMTP selects the outbound relay. <code>[smtp]</code> is its username and <code>[smtp_name]</code> is its label.'
-                : route === 'vmta'
-                    ? 'VMTA mode uses the selected virtual MTA for outbound routing and its configured domain.'
-                    : 'Option IP sends through the selected source-IP route. Double-click or use arrows to move items.';
+            behavior.innerHTML = cloudShellLocked
+                ? 'Cloud Shell is selectable here, but delivery is locked until its separate live transport checks pass.'
+                : route === 'smtp'
+                    ? 'Option SMTP selects the outbound relay. <code>[smtp]</code> is its username and <code>[smtp_name]</code> is its label.'
+                    : route === 'vmta'
+                        ? 'VMTA mode uses the selected virtual MTA for outbound routing and its configured domain.'
+                        : 'Option IP sends through the selected source-IP route. Double-click or use arrows to move items.';
         }
     };
 
@@ -761,11 +766,14 @@
         if (barEl) barEl.style.width = `${pct}%`;
         if (descEl) descEl.textContent = `${passed} of ${checks.length} setup checks complete`;
 
-        const canDispatch = page.dataset.senderConfigured === 'true' && page.dataset.canSend === 'true' && projected <= maxMessages;
+        const cloudShellLocked = optionSelect.value === 'cloud_shell';
+        const canDispatch = !cloudShellLocked && page.dataset.senderConfigured === 'true' && page.dataset.canSend === 'true' && projected <= maxMessages;
         const sendBtn = byId('send-global-test');
         if (sendBtn) {
             sendBtn.disabled = !canDispatch;
-            sendBtn.title = projected > maxMessages
+            sendBtn.title = cloudShellLocked
+                ? 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.'
+                : projected > maxMessages
                 ? `Reduce this run to ${maxMessages} messages or fewer.`
                 : page.dataset.canSend !== 'true' ? 'Your role cannot dispatch Global Tests.' : '';
         }
@@ -822,6 +830,14 @@
     };
 
     const loadCatalog = async (includeServerChoices = false, preserveSelected = true) => {
+        if (optionSelect.value === 'cloud_shell') {
+            availableSelect.replaceChildren();
+            selectedSelect.replaceChildren();
+            loadedRouteMode = 'cloud_shell';
+            updateRouteCountsAndSummary();
+            return;
+        }
+
         const selectedServers = [...serverSelect.selectedOptions].map((option) => option.value);
         catalogUrl.searchParams.delete('servers[]');
         catalogUrl.searchParams.delete('servers');
@@ -1125,6 +1141,12 @@
 
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
+        if (optionSelect.value === 'cloud_shell') {
+            const message = 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.';
+            setStatus(message, 'warning');
+            showToast(message, 'warning');
+            return;
+        }
         const emailTests = parsedEmailLines();
         const serverIds = [...serverSelect.selectedOptions].map((option) => option.value);
         const ipIds = [...selectedSelect.options].map((option) => option.value);

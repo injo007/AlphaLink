@@ -56,7 +56,29 @@ class GlobalTestsWorkflowTest extends TestCase
             ->assertSee('id="clear-placeholders"', false)
             ->assertSee('id="global-server-search-dialog"', false)
             ->assertSee('id="global-pmta-panels"', false)
-            ->assertSee('id="global-projected-messages"', false);
+            ->assertSee('id="global-projected-messages"', false)
+            ->assertSee('<option value="cloud_shell">CS (Live locked)</option>', false)
+            ->assertSee('id="cloud-shell-lock-hint"', false);
+    }
+
+    public function test_selectable_cloud_shell_option_is_rejected_before_any_sender_is_called(): void
+    {
+        $owner = $this->owner();
+        $workspace = $this->workspace($owner, 'owner');
+
+        $runner = Mockery::mock(AlphaLinkGlobalTestRunner::class);
+        $runner->shouldNotReceive('run');
+        $this->app->instance(AlphaLinkGlobalTestRunner::class, $runner);
+
+        $this->actingAs($owner)
+            ->postJson(route('console.global-tests.test', $workspace->getKey()), [
+                'option' => 'cloud_shell',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('capability', 'blocked')
+            ->assertJsonPath('message', 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.');
+
+        $this->assertDatabaseCount('workspace_global_test_logs', 0);
     }
 
     public function test_catalog_returns_only_active_installed_server_ip_options_from_the_workspace(): void

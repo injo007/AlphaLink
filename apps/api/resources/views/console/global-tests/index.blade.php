@@ -250,12 +250,13 @@
                                         <div class="form-row campaign-route-controls-row">
                                             <div class="form-group col-sm-6 col-md-2">
                                                 <label for="option"><i class="fas fa-sitemap campaign-field-icon" aria-hidden="true"></i>Option:</label>
-                                                <select id="option" class="form-control selectpicker" data-size="3">
+                                                <select id="option" class="form-control selectpicker" data-size="4">
                                                     <option value="ip" selected>IP</option>
                                                     <option value="vmta">VMTA</option>
                                                     <option value="smtp">SMTP</option>
-                                                    <option value="cloud_shell" disabled>CS (Live locked)</option>
+                                                    <option value="cloud_shell">CS (Live locked)</option>
                                                 </select>
+                                                <small id="cloud-shell-lock-hint" class="form-text text-warning" role="status" hidden>Cloud Shell is available as a sending option, but delivery is locked pending separate verification.</small>
                                             </div>
                                             <div class="form-group col-sm-6 col-md-2">
                                                 <label for="type"><i class="fas fa-shield-alt campaign-field-icon" aria-hidden="true"></i>Type IP:</label>

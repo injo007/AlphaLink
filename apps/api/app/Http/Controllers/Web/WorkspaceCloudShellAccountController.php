@@ -53,7 +53,7 @@ class WorkspaceCloudShellAccountController extends Controller
 
         $state = Str::random(64);
         $verifier = Str::random(64);
-        $redirectUri = $this->redirectUri($workspace);
+        $redirectUri = $this->redirectUri();
         $pending = $request->session()->get('cloud_shell.oauth.pending', []);
         $pending = array_filter($pending, fn (array $flow): bool => ($flow['expires_at'] ?? 0) >= time());
         $pending[hash('sha256', $state)] = [
@@ -84,25 +84,27 @@ class WorkspaceCloudShellAccountController extends Controller
         return redirect()->away($authorizationUrl);
     }
 
-    public function callback(Request $request, string $workspace, CloudShellAccountService $cloudShell): RedirectResponse
+    public function callback(Request $request, CloudShellAccountService $cloudShell): RedirectResponse
     {
-        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $user = $request->user();
+        abort_unless($user instanceof User, 401);
+
         $state = $request->query('state');
         abort_unless(is_string($state) && strlen($state) <= 256, 403, 'OAuth state is invalid or expired.');
 
         $flowKey = hash('sha256', $state);
-        $pending = $request->session()->get('cloud_shell.oauth.pending', []);
+        $pending = (array) $request->session()->get('cloud_shell.oauth.pending', []);
         $flow = $pending[$flowKey] ?? null;
         abort_unless(is_array($flow)
             && isset($flow['state_hash'], $flow['workspace_id'], $flow['user_id'], $flow['code_verifier'], $flow['redirect_uri'], $flow['expires_at'])
             && hash_equals((string) $flow['state_hash'], $flowKey)
-            && (int) $flow['user_id'] === (int) $request->user()->getKey()
-            && (string) $flow['workspace_id'] === (string) $workspace->getKey()
+            && (int) $flow['user_id'] === (int) $user->getKey()
             && (int) $flow['expires_at'] >= time(), 403, 'OAuth state is invalid or expired.');
 
         unset($pending[$flowKey]);
         $request->session()->put('cloud_shell.oauth.pending', $pending);
 
+        $workspace = $this->workspaceFor($user, (string) $flow['workspace_id']);
         if ($request->filled('error')) {
             return $this->accountListRedirect($workspace)->with('status', 'Google authorization was not completed.');
         }
@@ -114,26 +116,26 @@ class WorkspaceCloudShellAccountController extends Controller
             $verifier = Crypt::decryptString((string) $flow['code_verifier']);
             $tokens = $cloudShell->exchangeAuthorizationCode($code, $verifier, (string) $flow['redirect_uri']);
             $identity = $cloudShell->identity($tokens['access_token']);
-            $account = DB::transaction(function () use ($workspace, $request, $flow, $identity, $tokens): WorkspaceCloudShellAccount {
+            $account = DB::transaction(function () use ($workspace, $user, $flow, $identity, $tokens): WorkspaceCloudShellAccount {
                 $account = WorkspaceCloudShellAccount::query()
                     ->where('workspace_id', $workspace->getKey())
                     ->where('google_subject', $identity['google_subject'])
                     ->lockForUpdate()
                     ->first();
 
-                if ($account !== null && (int) $account->user_id !== (int) $request->user()->getKey()) {
+                if ($account !== null && (int) $account->user_id !== (int) $user->getKey()) {
                     throw new CloudShellProviderException('identity_already_linked');
                 }
 
                 if (! empty($flow['account_id'])) {
-                    $reauthorizing = $this->ownedAccount($workspace, $request->user(), (string) $flow['account_id']);
+                    $reauthorizing = $this->ownedAccount($workspace, $user, (string) $flow['account_id']);
                     abort_unless(hash_equals((string) $reauthorizing->google_subject, $identity['google_subject']), 403, 'Reconnect with the same Google identity.');
                     $account = $reauthorizing;
                 }
 
                 $account ??= new WorkspaceCloudShellAccount([
                     'workspace_id' => $workspace->getKey(),
-                    'user_id' => $request->user()->getKey(),
+                    'user_id' => $user->getKey(),
                     'google_subject' => $identity['google_subject'],
                 ]);
                 $account->forceFill([
@@ -148,7 +150,7 @@ class WorkspaceCloudShellAccountController extends Controller
                 WorkspaceCloudShellAccountEvent::query()->create([
                     'workspace_id' => $workspace->getKey(),
                     'account_id' => $account->getKey(),
-                    'actor_user_id' => $request->user()->getKey(),
+                    'actor_user_id' => $user->getKey(),
                     'event' => empty($flow['account_id']) ? 'oauth_connected' : 'oauth_reauthorized',
                     'status' => 'authorized',
                     'metadata' => ['email_verified' => true],
@@ -245,31 +247,52 @@ class WorkspaceCloudShellAccountController extends Controller
 
     private function oauthConfigured(): bool
     {
-        if (! (bool) config('cloud-shell.enabled')
-            || ! filled(config('cloud-shell.client_id'))
-            || ! filled(config('cloud-shell.client_secret'))) {
-            return false;
-        }
-
-        $parts = parse_url((string) config('app.url'));
-        $host = strtolower((string) ($parts['host'] ?? ''));
-
-        return ($parts['scheme'] ?? null) === 'https'
-            || (app()->environment(['local', 'testing']) && in_array($host, ['localhost', '127.0.0.1'], true));
+        return (bool) config('cloud-shell.enabled')
+            && filled(config('cloud-shell.client_id'))
+            && filled(config('cloud-shell.client_secret'))
+            && $this->configuredRedirectUri() !== null;
     }
 
-    private function redirectUri(Workspace $workspace): string
+    private function redirectUri(): string
     {
-        $appUrl = rtrim((string) config('app.url'), '/');
-        $parts = parse_url($appUrl);
-        $host = strtolower((string) ($parts['host'] ?? ''));
-        $secureOrigin = ($parts['scheme'] ?? null) === 'https'
-            || (app()->environment(['local', 'testing']) && in_array($host, ['localhost', '127.0.0.1'], true));
-        abort_unless($secureOrigin, 503, 'Cloud Shell OAuth requires a configured HTTPS app URL.');
+        $redirectUri = $this->configuredRedirectUri();
+        abort_unless($redirectUri !== null, 503, 'Cloud Shell OAuth requires a configured HTTPS app URL and matching Google OAuth redirect URI.');
 
-        $path = route('console.global-tests.cloud-shell-accounts.callback', $workspace->getKey(), false);
+        return $redirectUri;
+    }
 
-        return $appUrl.$path;
+    private function configuredRedirectUri(): ?string
+    {
+        $appUrl = rtrim(trim((string) config('app.url')), '/');
+        $appParts = parse_url($appUrl);
+        if ($appParts === false || empty($appParts['host'])) {
+            return null;
+        }
+
+        $appScheme = strtolower((string) ($appParts['scheme'] ?? ''));
+        $appHost = strtolower((string) $appParts['host']);
+        $secureAppUrl = $appScheme === 'https'
+            || (app()->environment(['local', 'testing']) && $appScheme === 'http' && in_array($appHost, ['localhost', '127.0.0.1'], true));
+        if (! $secureAppUrl) {
+            return null;
+        }
+
+        $callbackPath = route('google.cloudshell.callback', [], false);
+        $expectedUri = $appUrl.$callbackPath;
+        $configuredUri = trim((string) config('cloud-shell.redirect_uri'));
+        $redirectUri = $configuredUri !== '' ? $configuredUri : $expectedUri;
+        $redirectParts = parse_url($redirectUri);
+        if ($redirectParts === false || ! empty($redirectParts['query']) || ! empty($redirectParts['fragment']) || ! empty($redirectParts['user']) || ! empty($redirectParts['pass'])) {
+            return null;
+        }
+
+        $redirectScheme = strtolower((string) ($redirectParts['scheme'] ?? ''));
+        $redirectHost = strtolower((string) ($redirectParts['host'] ?? ''));
+        $sameOrigin = $redirectScheme === $appScheme
+            && $redirectHost === $appHost
+            && ($redirectParts['port'] ?? null) === ($appParts['port'] ?? null);
+
+        return $sameOrigin && ($redirectParts['path'] ?? '/') === $callbackPath ? $redirectUri : null;
     }
 
     private function workspaceFor(User $user, string $workspaceId): Workspace

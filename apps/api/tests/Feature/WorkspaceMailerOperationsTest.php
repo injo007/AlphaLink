@@ -176,15 +176,15 @@ class WorkspaceMailerOperationsTest extends TestCase
         $dropComposer = $this->actingAs($owner)->get(route('console.drops.drafts.create', $workspace->getKey()));
         $dropComposer->assertOk();
         $dropComposerHtml = $dropComposer->getContent();
-        $this->assertStringContainsString('<option value="cloud_shell" disabled>CS (1-recipient test; live locked)</option>', $dropComposerHtml);
-        $this->assertStringContainsString('CS is limited to one-recipient tests and remains locked; it cannot be used for Drop sends.', $dropComposerHtml);
+        $this->assertStringContainsString('<option value="cloud_shell" disabled>CS (verification pending)</option>', $dropComposerHtml);
+        $this->assertStringContainsString('CS sending is disabled until Cloud Shell use and live delivery are verified; it cannot be used for Drop sends.', $dropComposerHtml);
         $this->assertStringContainsString('Open Global Tests', $dropComposerHtml);
 
         $warmupComposer = $this->actingAs($owner)->get(route('console.warmups.create', $workspace->getKey()));
         $warmupComposer->assertOk();
         $warmupComposerHtml = $warmupComposer->getContent();
-        $this->assertStringContainsString('<option value="cloud_shell" disabled>CS (1-recipient test; live locked)</option>', $warmupComposerHtml);
-        $this->assertStringContainsString('CS is limited to one-recipient tests and remains locked; it cannot be used for Warmup sends.', $warmupComposerHtml);
+        $this->assertStringContainsString('<option value="cloud_shell" disabled>CS (verification pending)</option>', $warmupComposerHtml);
+        $this->assertStringContainsString('CS sending is disabled until Cloud Shell use and live delivery are verified; it cannot be used for Warmup sends.', $warmupComposerHtml);
         $this->assertStringContainsString('Open Global Tests', $warmupComposerHtml);
     }
 

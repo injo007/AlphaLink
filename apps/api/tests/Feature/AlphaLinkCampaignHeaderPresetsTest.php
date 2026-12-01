@@ -210,8 +210,8 @@ class AlphaLinkCampaignHeaderPresetsTest extends TestCase
             ->assertSee('Saved Headers:')
             ->assertSee('campaign-header-library.js')
             ->assertSee('id="revision-header"', false)
-            ->assertSee('<option value="cloud_shell" disabled>CS (1-recipient test; live locked)</option>', false)
-            ->assertSee('CS testing is limited to one recipient and remains locked while live transport is unverified.')
+            ->assertSee('<option value="cloud_shell" disabled>CS (verification pending)</option>', false)
+            ->assertSee('CS sending is disabled until Cloud Shell use and live delivery are verified.')
             ->assertSee('Open Global Tests');
     }
 

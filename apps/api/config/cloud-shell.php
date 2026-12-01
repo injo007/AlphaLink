@@ -13,7 +13,6 @@ return [
     'scopes' => ['openid', 'email', 'https://www.googleapis.com/auth/cloud-platform'],
     'http_timeout_seconds' => 8,
     'connect_timeout_seconds' => 3,
-    'max_test_recipients' => 1,
     // Cloud Shell final-hop SMTP is a separate, permanently locked capability until its gate passes.
     'live_transport_enabled' => false,
 ];

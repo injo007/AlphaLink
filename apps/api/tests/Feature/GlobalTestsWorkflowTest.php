@@ -57,9 +57,9 @@ class GlobalTestsWorkflowTest extends TestCase
             ->assertSee('id="global-server-search-dialog"', false)
             ->assertSee('id="global-pmta-panels"', false)
             ->assertSee('id="global-projected-messages"', false)
-            ->assertSee('data-cloud-shell-max-recipients="1"', false)
-            ->assertSee('<option value="cloud_shell">CS (1 recipient; live locked)</option>', false)
-            ->assertSee('CS test submissions are limited to one recipient.', false)
+            ->assertSee('<option value="cloud_shell">CS (verification pending)</option>', false)
+            ->assertDontSee('limited to one recipient')
+            ->assertSee('CS sending is disabled until Cloud Shell use and live delivery are verified.')
             ->assertSee('id="cloud-shell-lock-hint"', false);
     }
 
@@ -71,20 +71,24 @@ class GlobalTestsWorkflowTest extends TestCase
         $runner = Mockery::mock(AlphaLinkGlobalTestRunner::class);
         $runner->shouldNotReceive('run');
         $this->app->instance(AlphaLinkGlobalTestRunner::class, $runner);
+        $nativeSender = Mockery::mock(AlphaLinkGlobalTestNativeSender::class);
+        $nativeSender->shouldNotReceive('send');
+        $this->app->instance(AlphaLinkGlobalTestNativeSender::class, $nativeSender);
 
         $this->actingAs($owner)
             ->postJson(route('console.global-tests.test', $workspace->getKey()), [
                 'option' => 'cloud_shell',
                 'email_test' => ['test@example.test'],
+                'repeat' => 1,
             ])
             ->assertStatus(422)
             ->assertJsonPath('capability', 'blocked')
-            ->assertJsonPath('message', 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.');
+            ->assertJsonPath('message', 'CS sending is disabled until Cloud Shell use and live delivery are verified.');
 
         $this->assertDatabaseCount('workspace_global_test_logs', 0);
     }
 
-    public function test_cloud_shell_test_rejects_multiple_recipients_before_transport_lock(): void
+    public function test_cloud_shell_test_with_multiple_recipients_and_repeats_stays_behind_live_transport_lock(): void
     {
         $owner = $this->owner();
         $workspace = $this->workspace($owner, 'owner');
@@ -92,15 +96,19 @@ class GlobalTestsWorkflowTest extends TestCase
         $runner = Mockery::mock(AlphaLinkGlobalTestRunner::class);
         $runner->shouldNotReceive('run');
         $this->app->instance(AlphaLinkGlobalTestRunner::class, $runner);
+        $nativeSender = Mockery::mock(AlphaLinkGlobalTestNativeSender::class);
+        $nativeSender->shouldNotReceive('send');
+        $this->app->instance(AlphaLinkGlobalTestNativeSender::class, $nativeSender);
 
         $this->actingAs($owner)
             ->postJson(route('console.global-tests.test', $workspace->getKey()), [
                 'option' => 'cloud_shell',
                 'email_test' => ['first@example.test', 'second@example.test'],
+                'repeat' => 5,
             ])
             ->assertUnprocessable()
-            ->assertJsonPath('capability', 'recipient_limit_exceeded')
-            ->assertJsonPath('message', 'Cloud Shell tests are limited to one recipient per submission.');
+            ->assertJsonPath('capability', 'blocked')
+            ->assertJsonPath('message', 'CS sending is disabled until Cloud Shell use and live delivery are verified.');
 
         $this->assertDatabaseCount('workspace_global_test_logs', 0);
     }

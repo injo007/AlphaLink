@@ -142,16 +142,8 @@ class WorkspaceGlobalTestController extends Controller
         $cloudShellRequested = in_array(strtolower((string) $request->input('transport', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true)
             || in_array(strtolower((string) $request->input('option', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true);
         if ($cloudShellRequested) {
-            $recipients = $request->input('email_test');
-            if (is_array($recipients) && count($recipients) > config('cloud-shell.max_test_recipients', 1)) {
-                return response()->json([
-                    'message' => 'Cloud Shell tests are limited to one recipient per submission.',
-                    'capability' => 'recipient_limit_exceeded',
-                ], 422);
-            }
-
             return response()->json([
-                'message' => 'Cloud Shell delivery is locked pending separate supported-use and live transport verification.',
+                'message' => 'CS sending is disabled until Cloud Shell use and live delivery are verified.',
                 'capability' => 'blocked',
             ], 422);
         }

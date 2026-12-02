@@ -1162,7 +1162,7 @@ class AlphaLinkCampaignSendCatalog
 
         $ipsById = $allIpIds === []
             ? collect()
-            : ManagedServerIp::withTrashed()
+            : ManagedServerIp::query()
                 ->with(['domain:id,domain', 'server:id,name,ip_address'])
                 ->where('workspace_id', $workspace->getKey())
                 ->whereIn('id', $allIpIds)

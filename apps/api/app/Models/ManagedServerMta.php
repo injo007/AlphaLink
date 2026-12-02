@@ -37,6 +37,11 @@ class ManagedServerMta extends Model
         return $this->belongsTo(ManagedServerIp::class, 'managed_server_ip_id');
     }
 
+    public function serverIp(): BelongsTo
+    {
+        return $this->belongsTo(ManagedServerIp::class, 'managed_server_ip_id');
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

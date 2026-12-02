@@ -142,22 +142,7 @@ class AlphaLinkCampaignTagRenderer
 
     private function apiBrand(string $domain): string
     {
-        $labels = array_values(array_filter(explode('.', trim($domain, '.')), static fn (string $label): bool => $label !== ''));
-        if (count($labels) < 2) {
-            return '';
-        }
-
-        $twoLabelPublicSuffixes = [
-            'ac.uk', 'co.uk', 'gov.uk', 'org.uk', 'com.au', 'net.au', 'org.au', 'edu.au',
-            'co.nz', 'net.nz', 'org.nz', 'co.jp', 'ne.jp', 'or.jp', 'co.in', 'firm.in',
-            'net.in', 'org.in', 'com.br', 'com.cn', 'com.hk', 'com.mx', 'com.sg', 'co.za',
-        ];
-        $lastTwoLabels = implode('.', array_slice($labels, -2));
-        $brandIndex = in_array($lastTwoLabels, $twoLabelPublicSuffixes, true)
-            ? count($labels) - 3
-            : count($labels) - 2;
-
-        return $brandIndex >= 0 ? $labels[$brandIndex] : '';
+        return strtolower(rtrim(trim($domain), '.'));
     }
 
     public function campaignTestToken(

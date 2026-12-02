@@ -207,9 +207,14 @@ class AlphaLinkGlobalTestNativeSender
                     $renderedBody = $this->redirectUrlPolicy->forceHttpsForHost($renderedBody, $trackingDomain);
                     $renderedReturnPath = $this->redirectUrlPolicy->forceHttpsForHost($renderedReturnPath, $trackingDomain);
 
-                    $fromAddress = $this->extractHeaderEmailAddress($renderedHeader, 'from');
+                    $hasFromHeader = preg_match('/^\s*from\s*:/im', $renderedHeader) === 1;
+                    $fromAddress = $hasFromHeader ? $this->extractHeaderEmailAddress($renderedHeader, 'from') : '';
+                    $smtpCandidate = trim((string) ($routeTags['smtp'] ?? ''));
+                    $fallbackEnvelopeFrom = filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false
+                        ? $smtpCandidate
+                        : ($trackingDomain !== '' ? 'bounce@'.$trackingDomain : 'noreply@alphalink.local');
                     $envelopeFrom = trim($renderedReturnPath) === ''
-                        ? $fromAddress
+                        ? ($hasFromHeader ? $fromAddress : $fallbackEnvelopeFrom)
                         : $this->extractEmailAddress($renderedReturnPath);
 
                     $this->assertValidRenderedAddresses(
@@ -219,10 +224,12 @@ class AlphaLinkGlobalTestNativeSender
                         $routeTags,
                         $routeOption,
                         $domainFallback,
+                        $hasFromHeader,
                     );
                     if ($routeOption === 'domain') {
                         $sendingDomain = strtolower(trim((string) ($routeTags['domain'] ?? '')));
-                        foreach (['header' => $fromAddress, 'return_path' => $envelopeFrom] as $field => $address) {
+                        $domainFields = $hasFromHeader ? ['header' => $fromAddress, 'return_path' => $envelopeFrom] : ['return_path' => $envelopeFrom];
+                        foreach ($domainFields as $field => $address) {
                             $addressDomain = strtolower((string) substr($address, (int) strrpos($address, '@') + 1));
                             if ($sendingDomain === '' || $addressDomain !== $sendingDomain) {
                                 throw ValidationException::withMessages([$field => 'The campaign test From and Return-Path must use the selected sending domain.']);
@@ -466,8 +473,12 @@ class AlphaLinkGlobalTestNativeSender
         array $routeTags,
         string $routeOption,
         string $domainFallback,
+        bool $hasFromHeader = true,
     ): void {
-        foreach (['from_address' => [$fromAddress, 'Header'], 'envelope_from' => [$envelopeFrom, 'Return-Path']] as $fieldKey => [$resolved, $label]) {
+        $fields = $hasFromHeader
+            ? ['from_address' => [$fromAddress, 'Header'], 'envelope_from' => [$envelopeFrom, 'Return-Path']]
+            : ['envelope_from' => [$envelopeFrom, 'Return-Path']];
+        foreach ($fields as $fieldKey => [$resolved, $label]) {
             if (filter_var($resolved, FILTER_VALIDATE_EMAIL) !== false) {
                 continue;
             }

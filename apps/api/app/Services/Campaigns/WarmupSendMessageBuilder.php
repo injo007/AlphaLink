@@ -155,9 +155,18 @@ class WarmupSendMessageBuilder
             'click_url' => '',
         ];
         $header = $this->tagRenderer->render($context['header_template'], $tags, $context['placeholder_rows'], $position - 1, $cache);
-        $fromValue = $this->headerValue($header, 'from');
-        $fromAddress = $this->emailAddress($fromValue);
-        if (filter_var($fromAddress, FILTER_VALIDATE_EMAIL) === false && filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false) {
+        $hasFromHeader = preg_match('/^\s*from\s*:/im', $header) === 1;
+        $fromValue = $hasFromHeader ? $this->headerValue($header, 'from') : '';
+        $fromAddress = $hasFromHeader ? $this->emailAddress($fromValue) : '';
+        $smtpCandidate = trim((string) ($choice['username'] ?? ''));
+        $fallbackDomainAddress = filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false
+            ? 'warmup@'.$domain
+            : 'noreply@alphalink.local';
+        $fallbackEnvelopeFrom = filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false
+            ? $smtpCandidate
+            : $fallbackDomainAddress;
+
+        if ($hasFromHeader && filter_var($fromAddress, FILTER_VALIDATE_EMAIL) === false && filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false) {
             $fromAddress = 'warmup@'.$domain;
             $fromValue = $fromAddress;
         }
@@ -172,16 +181,19 @@ class WarmupSendMessageBuilder
         if (! preg_match('/^\s*to\s*:/im', $header)) {
             $header = rtrim($header)."\nTo: ".$recipient;
         }
-        $header = $this->setHeader($header, 'From', $this->formattedFromValue($fromValue, $fromAddress));
+        if ($hasFromHeader) {
+            $header = $this->setHeader($header, 'From', $this->formattedFromValue($fromValue, $fromAddress));
+        }
         $header = $this->setHeader($header, 'Subject', $subject);
         $header = $this->setHeader($header, 'X-virtual-MTA', $routeName);
         $header = $this->setHeader($header, 'X-JOB', (string) $run->getKey());
-        $envelopeFrom = trim($returnPath) === '' ? $fromAddress : $this->emailAddress($returnPath);
-        if (filter_var($fromAddress, FILTER_VALIDATE_EMAIL) === false || filter_var($envelopeFrom, FILTER_VALIDATE_EMAIL) === false) {
+        $envelopeFrom = trim($returnPath) === '' ? ($hasFromHeader ? $fromAddress : $fallbackEnvelopeFrom) : $this->emailAddress($returnPath);
+        if (($hasFromHeader && filter_var($fromAddress, FILTER_VALIDATE_EMAIL) === false) || filter_var($envelopeFrom, FILTER_VALIDATE_EMAIL) === false) {
             throw ValidationException::withMessages(['header' => 'Warmup From and Return Path must resolve to valid email addresses before sending.']);
         }
         if ($context['route'] === 'domain') {
-            foreach (['From' => $fromAddress, 'Return-Path' => $envelopeFrom] as $label => $address) {
+            $domainFields = $hasFromHeader ? ['From' => $fromAddress, 'Return-Path' => $envelopeFrom] : ['Return-Path' => $envelopeFrom];
+            foreach ($domainFields as $label => $address) {
                 $addressDomain = strtolower((string) substr($address, (int) strrpos($address, '@') + 1));
                 if ($addressDomain !== strtolower($domain)) {
                     throw ValidationException::withMessages([
@@ -264,8 +276,8 @@ class WarmupSendMessageBuilder
         $header = str_replace(["\r\n", "\r"], "\n", trim($header, "\r\n"));
         $lines = explode("\n", $header);
         $fromFields = array_filter($lines, static fn (string $line): bool => preg_match('/^from\s*:/i', $line) === 1);
-        if (count($fromFields) !== 1 || filter_var($this->emailAddress($this->headerValue($header, 'from')), FILTER_VALIDATE_EMAIL) === false) {
-            throw ValidationException::withMessages(['header' => 'The Warmup message must contain exactly one valid From header before sending.']);
+        if (count($fromFields) > 1 || (count($fromFields) === 1 && filter_var($this->emailAddress($this->headerValue($header, 'from')), FILTER_VALIDATE_EMAIL) === false)) {
+            throw ValidationException::withMessages(['header' => 'The Warmup From header must resolve to a valid email address before sending.']);
         }
 
         return implode("\r\n", $lines);

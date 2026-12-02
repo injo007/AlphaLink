@@ -155,12 +155,16 @@ class AlphaLinkCampaignSendCatalogTest extends TestCase
             $renderer->render('info@[smtp]', ['smtp' => 'workspace-user@example.test', 'domain' => 'relay.example.test']),
         );
         $this->assertSame(
-            'tenant.onmicrosoft.com|onmicrosoft|SMTP.User',
+            'tenant.onmicrosoft.com|tenant.onmicrosoft.com|SMTP.User',
             $renderer->render('[api_main_domain]|[brand_api]|[user]', ['smtp' => 'SMTP.User@Tenant.onmicrosoft.com']),
         );
         $this->assertSame(
-            'relay.hotmail.co.uk|hotmail|campaign-user',
+            'relay.hotmail.co.uk|relay.hotmail.co.uk|campaign-user',
             $renderer->render('[api_main_domain]|[brand_api]|[user]', ['smtp' => 'campaign-user@relay.hotmail.co.uk']),
+        );
+        $this->assertSame(
+            'sub.exemple.com|sub.exemple.com|mailer',
+            $renderer->render('[api_main_domain]|[brand_api]|[user]', ['smtp' => 'mailer@sub.exemple.com']),
         );
         $this->assertSame(
             '||local-smtp-user',

@@ -23,6 +23,8 @@ use App\Models\PmtaActionHistory;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCampaignNegative;
+use App\Models\WorkspaceCloudShellAccount;
+use App\Services\CloudShell\CloudShellDirectTestSender;
 use App\Models\WorkspaceCampaignTestAddress;
 use App\Models\WorkspaceOffer;
 use App\Models\WorkspaceOfferAsset;
@@ -291,7 +293,9 @@ class WorkspaceConsoleController extends Controller
             }
         }
 
-        $campaigns->getCollection()->transform(function (Campaign $campaign) use ($sendSetups, $ispNames, $offerNames, $serverNames, $servers, $pmtaAdminPort, $latestSendRuns, $latestSmtpErrors, $recipientSnapshotRevisionIds, $canOperateCampaigns, $snapshotSelections, $audienceListNames, $mixSnapshots): Campaign {
+        $routesSummaries = app(AlphaLinkCampaignSendCatalog::class)->summarizeRoutesForSetups($workspace, $sendSetups->all());
+
+        $campaigns->getCollection()->transform(function (Campaign $campaign) use ($sendSetups, $ispNames, $offerNames, $serverNames, $servers, $pmtaAdminPort, $latestSendRuns, $latestSmtpErrors, $recipientSnapshotRevisionIds, $canOperateCampaigns, $snapshotSelections, $audienceListNames, $mixSnapshots, $routesSummaries): Campaign {
             $setup = $sendSetups->get($campaign->getKey(), []);
             $offer = $offerNames->get($setup['offer_id'] ?? null);
             $parameters = $setup['parameters'] ?? [];
@@ -349,6 +353,7 @@ class WorkspaceConsoleController extends Controller
                 'sleep_ip' => $parameters['sleep_ip'] ?? null,
                 'seed_every' => $parameters['seed_every'] ?? null,
                 'send_type' => $setup['send_type'] ?? null,
+                'routes_summary' => $routesSummaries[(string) $campaign->getKey()] ?? ['route_option' => 'ip', 'domains' => [], 'ips' => []],
                 'configured' => $setup !== [],
             ]);
             $sendRun = $latestSendRuns->get((string) $campaign->getKey());
@@ -447,6 +452,172 @@ class WorkspaceConsoleController extends Controller
             'sendOptionsUrl' => route('console.campaigns.send-options', $workspace->getKey()),
             'countries' => config('alphalink_install_countries', []),
             'savedEmailAddresses' => WorkspaceCampaignTestAddress::query()->where('workspace_id', $workspace->getKey())->where('user_id', $request->user()->getKey())->orderBy('id')->get(),
+        ]);
+    }
+
+    public function quickEditCampaignData(Request $request, string $workspace, string $campaign, AlphaLinkCampaignSendCatalog $catalog): JsonResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $this->authorizeRole($workspace, self::CAMPAIGN_ROLES);
+        $record = $workspace->campaigns()
+            ->with('latestRevision')
+            ->where('created_by', $request->user()->getKey())
+            ->where('kind', 'marketing')
+            ->whereKey($campaign)
+            ->firstOrFail();
+
+        $payload = (array) ($record->latestRevision?->payload ?? []);
+        $setup = (array) ($payload['send_setup'] ?? []);
+        $params = (array) ($setup['parameters'] ?? []);
+        $route = (string) ($setup['route_option'] ?? 'ip');
+        $ipType = (string) ($setup['ip_type'] ?? 'all');
+        $serverIds = array_values(array_map('strval', (array) ($setup['server_ids'] ?? [])));
+
+        $availableIps = [];
+        if ($route === 'cloud_shell' || $serverIds !== []) {
+            $options = $catalog->options($workspace, $request->user(), (string) $workspace->pivot->role, [
+                'server_ids' => $route === 'cloud_shell' ? [] : $serverIds,
+                'route' => $route,
+                'ip_type' => $ipType,
+            ]);
+            if ($route === 'cloud_shell') {
+                $availableIps = collect($options['cloud_shell_accounts'] ?? [])->map(fn ($row): array => [
+                    'id' => (string) ($row['id'] ?? ''),
+                    'label' => trim((string) ($row['email'] ?? '').' | '.(string) ($row['environment_state'] ?? 'unknown')),
+                ])->filter(fn (array $item): bool => $item['id'] !== '')->values()->all();
+            } else {
+                $availableIps = collect($options['ips'] ?? [])->map(function ($choice): array {
+                    $row = (array) $choice;
+                    $label = trim((string) ($row['ip'] ?? $row['name'] ?? $row['id'] ?? ''));
+                    if (! empty($row['domain'])) {
+                        $label .= ' · '.$row['domain'];
+                    } elseif (! empty($row['dns'])) {
+                        $label .= ' · '.$row['dns'];
+                    }
+                    if (! empty($row['server_name'])) {
+                        $label = $row['server_name'].' | '.$label;
+                    }
+
+                    return [
+                        'id' => (string) ($row['id'] ?? ''),
+                        'label' => $label,
+                    ];
+                })->filter(fn (array $item): bool => $item['id'] !== '')->values()->all();
+            }
+        }
+
+        return response()->json([
+            'name' => (string) $record->name,
+            'header' => (string) ($payload['header'] ?? ''),
+            'body' => (string) ($payload['body'] ?? $payload['html_body'] ?? ''),
+            'send_type' => (string) ($setup['send_type'] ?? 'delay'),
+            'sleep_email' => (int) ($params['sleep_email'] ?? 0),
+            'sleep_ip' => (int) ($params['sleep_ip'] ?? 0),
+            'fraction_ip' => (int) ($params['fraction_ip'] ?? 1),
+            'route_option' => $route,
+            'ip_ids' => array_values(array_map('strval', (array) ($setup['ip_ids'] ?? []))),
+            'available_ips' => $availableIps,
+        ]);
+    }
+
+    public function quickUpdateCampaign(Request $request, string $workspace, string $campaign, AlphaLinkCampaignSendCatalog $catalog): JsonResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $this->authorizeRole($workspace, self::CAMPAIGN_ROLES);
+        $record = $workspace->campaigns()
+            ->with('latestRevision')
+            ->where('created_by', $request->user()->getKey())
+            ->where('kind', 'marketing')
+            ->whereKey($campaign)
+            ->firstOrFail();
+
+        $data = $request->validate([
+            'header' => ['required', 'string', 'max:50000'],
+            'body' => ['required', 'string', 'max:1000000'],
+            'send_type' => ['required', Rule::in(CampaignSendTypeCatalog::forCampaignKind('marketing'))],
+            'sleep_email' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'sleep_ip' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'fraction_ip' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
+            'ip_ids' => ['nullable', 'array', 'max:1000'],
+            'ip_ids.*' => ['string', 'max:80', 'distinct'],
+        ]);
+
+        $revision = $record->latestRevision;
+        abort_unless($revision !== null, 404, 'Campaign revision not found.');
+        $existingPayload = (array) $revision->payload;
+        $existingSetup = (array) ($existingPayload['send_setup'] ?? []);
+        $route = (string) ($existingSetup['route_option'] ?? 'ip');
+        $ipType = (string) ($existingSetup['ip_type'] ?? 'all');
+        $serverIds = array_values(array_map('strval', (array) ($existingSetup['server_ids'] ?? [])));
+        $requestedIpIds = array_key_exists('ip_ids', $data)
+            ? array_values(array_map('strval', (array) ($data['ip_ids'] ?? [])))
+            : array_values(array_map('strval', (array) ($existingSetup['ip_ids'] ?? [])));
+
+        if ($requestedIpIds !== [] && ($route === 'cloud_shell' || $serverIds !== [])) {
+            $options = $catalog->options($workspace, $request->user(), (string) $workspace->pivot->role, [
+                'server_ids' => $route === 'cloud_shell' ? [] : $serverIds,
+                'route' => $route,
+                'ip_type' => $ipType,
+            ]);
+            if ($route === 'cloud_shell') {
+                $allowedIds = collect($options['cloud_shell_accounts'] ?? [])->pluck('id')->map('strval')->all();
+                abort_if(array_diff($requestedIpIds, $allowedIds) !== [], 422, 'One or more selected Cloud Shell accounts are unavailable.');
+            } else {
+                $validated = $catalog->validateRevisionRouting(
+                    $workspace,
+                    $request->user(),
+                    (string) $workspace->pivot->role,
+                    $route,
+                    $ipType,
+                    $serverIds,
+                    $requestedIpIds,
+                );
+                $requestedIpIds = $validated['ip_ids'];
+            }
+        }
+
+        $sleepEmail = (int) ($data['sleep_email'] ?? $existingSetup['parameters']['sleep_email'] ?? 0);
+        $sleepIp = (int) ($data['sleep_ip'] ?? $existingSetup['parameters']['sleep_ip'] ?? 0);
+        $fractionIp = max(1, (int) ($data['fraction_ip'] ?? $existingSetup['parameters']['fraction_ip'] ?? 1));
+        $sendType = (string) $data['send_type'];
+
+        DB::transaction(function () use ($record, $revision, $data, $requestedIpIds, $sleepEmail, $sleepIp, $fractionIp, $sendType): void {
+            $lockedRevision = $record->revisions()->whereKey($revision->getKey())->lockForUpdate()->firstOrFail();
+            $payload = (array) $lockedRevision->payload;
+            $setup = (array) ($payload['send_setup'] ?? []);
+            $params = (array) ($setup['parameters'] ?? []);
+
+            $payload['header'] = (string) $data['header'];
+            $payload['body'] = (string) $data['body'];
+            $setup['ip_ids'] = $requestedIpIds;
+            $setup['send_type'] = $sendType;
+            $params['sleep_email'] = $sleepEmail;
+            $params['sleep_ip'] = $sleepIp;
+            $params['fraction_ip'] = $fractionIp;
+            $setup['parameters'] = $params;
+            $payload['send_setup'] = $setup;
+
+            $lockedRevision->forceFill(['payload' => $payload])->save();
+
+            CampaignSendRun::query()
+                ->where('campaign_id', $record->getKey())
+                ->where('revision_id', $lockedRevision->getKey())
+                ->whereIn('state', ['planned', 'running', 'paused'])
+                ->lockForUpdate()
+                ->get()
+                ->each(function (CampaignSendRun $run) use ($sleepEmail, $sleepIp, $fractionIp, $sendType): void {
+                    $options = (array) ($run->execution_options ?? []);
+                    $options['sleep_email_ms'] = $sleepEmail;
+                    $options['sleep_ip_ms'] = $sleepIp;
+                    $options['fraction_ip'] = $fractionIp;
+                    $options['send_type'] = $sendType;
+                    $run->forceFill(['execution_options' => $options])->save();
+                });
+        });
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'Campaign settings updated without interrupting the active send.',
         ]);
     }
 
@@ -843,7 +1014,7 @@ class WorkspaceConsoleController extends Controller
             'country' => ['sometimes', 'nullable', 'string', 'max:8'],
             'server_ids' => ['sometimes', 'array'],
             'server_ids.*' => ['required', 'uuid', 'distinct'],
-            'route' => ['sometimes', 'required', 'in:ip,vmta,smtp,domain'],
+            'route' => ['sometimes', 'required', 'in:ip,vmta,smtp,domain,cloud_shell'],
             'ip_type' => ['sometimes', 'required', 'in:all,ipv4,ipv6'],
         ]);
 
@@ -1365,9 +1536,9 @@ class WorkspaceConsoleController extends Controller
         if (is_array($sendSetup) && is_array($revisionSetupInput)
             && (array_key_exists('route_option', $revisionSetupInput) || array_key_exists('server_ids', $revisionSetupInput))) {
             $routing = $request->validate([
-                'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain'],
+                'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
                 'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
-                'send_setup.server_ids' => ['required', 'array', 'min:1'],
+                'send_setup.server_ids' => [Rule::requiredIf(fn (): bool => $request->input('send_setup.route_option') !== 'cloud_shell'), 'array'],
                 'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],
                 'send_setup.ip_ids' => ['required', 'array', 'min:1'],
                 'send_setup.ip_ids.*' => ['required', 'distinct', $this->campaignRouteChoiceIdRule()],
@@ -1673,11 +1844,11 @@ class WorkspaceConsoleController extends Controller
             'header' => ['required', 'string'],
             'body' => ['nullable', 'string'],
             'domain' => ['nullable', 'string', 'max:253'],
-            'send_setup.server_ids' => ['required', 'array', 'min:1'],
+            'send_setup.server_ids' => [Rule::requiredIf(fn (): bool => $request->input('send_setup.route_option') !== 'cloud_shell'), 'array'],
             'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],
             'send_setup.ip_ids' => ['sometimes', 'array'],
             'send_setup.ip_ids.*' => ['required', 'distinct', $this->campaignRouteChoiceIdRule()],
-            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain'],
+            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
             'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
             'send_setup.send_type' => ['required', Rule::in(CampaignSendTypeCatalog::CAMPAIGN_AND_WARMUP)],
             'send_setup.from_asset_ids' => ['sometimes', 'array'],
@@ -1726,8 +1897,59 @@ class WorkspaceConsoleController extends Controller
                 throw ValidationException::withMessages(['email_test_addresses' => 'Enter a valid email address on each Email Test line.']);
             }
         }
+        if ($data['send_setup']['route_option'] === 'cloud_shell') {
+            $accountIds = array_values(array_map('strval', $data['send_setup']['ip_ids'] ?? []));
+            $accounts = WorkspaceCloudShellAccount::query()
+                ->where('workspace_id', $workspace->getKey())
+                ->where('user_id', $request->user()->getKey())
+                ->where('authorization_status', 'authorized')
+                ->when($accountIds !== [], fn ($query) => $query->whereIn('id', $accountIds))
+                ->get();
+            if ($accounts->isEmpty()) {
+                throw ValidationException::withMessages(['send_setup.ip_ids' => 'Select at least one authorized Cloud Shell account.']);
+            }
+            $csPayload = [
+                'email_test' => $recipients,
+                'return_path' => (string) ($data['return_path'] ?? ''),
+                'placeholders' => $data['send_setup']['placeholder_inputs'] ?? $data['send_setup']['placeholders'] ?? [],
+                'repeat' => 1,
+            ];
+            $csResult = app(CloudShellDirectTestSender::class)->send(
+                $workspace,
+                $request->user(),
+                $csPayload,
+                $accounts,
+                (string) $data['header'],
+                (string) ($data['body'] ?? ''),
+            );
+            $nextFormInput = [
+                ...$request->except(['_token']),
+                'idempotency_key' => (string) Str::uuid(),
+            ];
+            if ($csResult['output'] !== '') {
+                return $this->campaignTestResponse(
+                    $request,
+                    $nextFormInput,
+                    $csResult['output'],
+                    'accepted_by_transport',
+                    (string) $nextFormInput['idempotency_key'],
+                    (string) Str::uuid(),
+                );
+            }
+
+            return $this->campaignTestResponse(
+                $request,
+                $nextFormInput,
+                trim('Could Not Send '.$csResult['error']),
+                'rejected_by_transport',
+                (string) $nextFormInput['idempotency_key'],
+                (string) Str::uuid(),
+                422,
+            );
+        }
+
         $options = $catalog->options($workspace, $request->user(), (string) $workspace->pivot->role, [
-            'server_ids' => array_map('strval', $data['send_setup']['server_ids']),
+            'server_ids' => array_map('strval', $data['send_setup']['server_ids'] ?? []),
             'route' => $data['send_setup']['route_option'],
             'ip_type' => $data['send_setup']['ip_type'],
         ]);
@@ -2019,15 +2241,21 @@ class WorkspaceConsoleController extends Controller
                 $renderedBody = $redirectUrlPolicy->forceSchemeForHost($renderedBody, $trackingDomain, 'https');
                 $renderedReturnPath = $redirectUrlPolicy->forceSchemeForHost($renderedReturnPath, $trackingDomain, 'https');
             }
-            $fromAddress = $this->campaignHeaderEmailAddress($renderedHeader, 'from');
+            $hasFromHeader = preg_match('/^\s*from\s*:/im', $renderedHeader) === 1;
+            $fromAddress = $hasFromHeader ? $this->campaignHeaderEmailAddress($renderedHeader, 'from') : '';
+            $smtpCandidate = trim((string) ($ipTags['smtp'] ?? ''));
+            $fallbackEnvelopeFrom = filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false
+                ? $smtpCandidate
+                : ($trackingDomain !== '' ? 'bounce@'.$trackingDomain : 'noreply@alphalink.local');
             $returnPathAddress = trim($renderedReturnPath) === ''
-                ? $fromAddress
+                ? ($hasFromHeader ? $fromAddress : $fallbackEnvelopeFrom)
                 : $this->campaignEmailAddress($renderedReturnPath);
 
             return [
                 'header' => $renderedHeader,
                 'body' => $renderedBody,
                 'return_path' => $renderedReturnPath,
+                'has_from_header' => $hasFromHeader,
                 'from_address' => $fromAddress,
                 'envelope_from' => $returnPathAddress,
             ];
@@ -2041,7 +2269,11 @@ class WorkspaceConsoleController extends Controller
             $routeChoice = $testCase['choice'];
             $preview = $testMessage($index, $recipient, $selectedServer, $routeChoice);
             $selectedTagValues = $routeTagData->get((string) $selectedServer->getKey().'|'.(string) ($routeChoice['id'] ?? ''), []);
-            foreach (['from_address' => 'Header', 'envelope_from' => 'Return-Path'] as $addressField => $fieldName) {
+            $fieldsToValidate = ['envelope_from' => 'Return-Path'];
+            if ($preview['has_from_header']) {
+                $fieldsToValidate = ['from_address' => 'Header', 'envelope_from' => 'Return-Path'];
+            }
+            foreach ($fieldsToValidate as $addressField => $fieldName) {
                 if (filter_var($preview[$addressField], FILTER_VALIDATE_EMAIL) === false) {
                     $errorKey = $addressField === 'from_address' ? 'header' : 'return_path';
                     $message = "The current {$fieldName} must resolve to a valid email address. Check its tags and the selected server/IP data.";
@@ -2067,7 +2299,10 @@ class WorkspaceConsoleController extends Controller
             }
             if ($data['send_setup']['route_option'] === 'domain') {
                 $selectedDomain = strtolower(trim((string) ($selectedTagValues['domain'] ?? '')));
-                foreach (['from_address' => 'header', 'envelope_from' => 'return_path'] as $addressField => $field) {
+                $domainFields = $preview['has_from_header']
+                    ? ['from_address' => 'header', 'envelope_from' => 'return_path']
+                    : ['envelope_from' => 'return_path'];
+                foreach ($domainFields as $addressField => $field) {
                     $addressDomain = strtolower((string) substr($preview[$addressField], (int) strrpos($preview[$addressField], '@') + 1));
                     if ($selectedDomain === '' || $addressDomain !== $selectedDomain) {
                         throw ValidationException::withMessages([$field => 'Campaign Test From and Return-Path must use the selected sending domain.']);
@@ -3180,9 +3415,9 @@ class WorkspaceConsoleController extends Controller
             'send_setup.html_asset_id' => ['nullable', 'integer', 'min:1'],
             'send_setup.order_by' => ['required', 'in:default,asc,desc,random'],
             'send_setup.start_from' => ['required', 'integer', 'min:0'],
-            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain'],
+            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
             'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
-            'send_setup.server_ids' => ['required', 'array', 'min:1'],
+            'send_setup.server_ids' => [Rule::requiredIf(fn (): bool => $request->input('send_setup.route_option') !== 'cloud_shell'), 'array'],
             'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],
             'send_setup.ip_ids' => ['required', 'array', 'min:1'],
             'send_setup.ip_ids.*' => ['required', 'distinct', $this->campaignRouteChoiceIdRule()],
@@ -3231,9 +3466,10 @@ class WorkspaceConsoleController extends Controller
         return static function (string $attribute, mixed $value, \Closure $fail): void {
             $numericId = (is_int($value) || (is_string($value) && ctype_digit($value))) && (int) $value > 0;
             $pmtaSmtpId = is_string($value) && preg_match('/\Apmta-smtp:[1-9][0-9]*\z/', $value) === 1;
+            $uuidId = is_string($value) && Str::isUuid($value);
 
-            if (! $numericId && ! $pmtaSmtpId) {
-                $fail('Choose a valid route from the available IPs, VMTAs, or SMTP accounts.');
+            if (! $numericId && ! $pmtaSmtpId && ! $uuidId) {
+                $fail('Choose a valid route from the available IPs, VMTAs, SMTP, or Cloud Shell accounts.');
             }
         };
     }

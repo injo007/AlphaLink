@@ -879,11 +879,17 @@ enable_install_execution_gates() {
             reinstall_written = 1
             next
         }
+        /^CLOUD_SHELL_DIRECT_SEND_ENABLED=/ {
+            if (!cs_direct_written) print "CLOUD_SHELL_DIRECT_SEND_ENABLED=true"
+            cs_direct_written = 1
+            next
+        }
         { print }
         END {
             if (!single_written) print "ALPHALINK_SINGLE_INSTALL_EXECUTION_ENABLED=true"
             if (!bulk_written) print "ALPHALINK_INSTALL_EXECUTION_ENABLED=true"
             if (!reinstall_written) print "ALPHALINK_REINSTALL_EXECUTION_ENABLED=true"
+            if (!cs_direct_written) print "CLOUD_SHELL_DIRECT_SEND_ENABLED=true"
         }
     ' "$env_file" > "$temporary_file"; then
         rm -f -- "$temporary_file"
@@ -2171,6 +2177,20 @@ if [[ -z "$GITHUB_TOKEN" ]]; then
 fi
 export -n GITHUB_TOKEN 2>/dev/null || true
 
+CLOUD_SHELL_CLIENT_ID="${CLOUD_SHELL_CLIENT_ID:-}"
+CLOUD_SHELL_CLIENT_SECRET="${CLOUD_SHELL_CLIENT_SECRET:-}"
+if [[ -z "$CLOUD_SHELL_CLIENT_ID" ]]; then
+    read -r -p 'Google Cloud Shell OAuth Client ID (leave blank to configure later): ' CLOUD_SHELL_CLIENT_ID
+fi
+if [[ -n "$CLOUD_SHELL_CLIENT_ID" && -z "$CLOUD_SHELL_CLIENT_SECRET" ]]; then
+    read -r -s -p 'Google Cloud Shell OAuth Client Secret (hidden): ' CLOUD_SHELL_CLIENT_SECRET
+    printf '\n'
+fi
+CLOUD_SHELL_ENABLED_VALUE='false'
+if [[ -n "$CLOUD_SHELL_CLIENT_ID" && -n "$CLOUD_SHELL_CLIENT_SECRET" ]]; then
+    CLOUD_SHELL_ENABLED_VALUE='true'
+fi
+
 read -r -s -p 'New PostgreSQL password (hidden; 32+ letters, numbers, _ or -): ' DB_PASSWORD
 printf '\n'
 [[ "$DB_PASSWORD" =~ ^[A-Za-z0-9_-]{32,}$ ]] || fail 'Use a PostgreSQL password with at least 32 characters, limited to letters, numbers, underscore, and hyphen.'
@@ -2357,8 +2377,13 @@ CAMPAIGN_TRACKING_MAX_PROCESSES=${CAMPAIGN_TRACKING_MAX_PROCESSES}
 SPF_SCAN_COORDINATOR_PROCESSES=${SPF_SCAN_COORDINATOR_PROCESSES}
 SPF_COMPARE_MAX_PROCESSES=${SPF_COMPARE_MAX_PROCESSES}
 DROP_SUPPRESSION_MAX_PROCESSES=${DROP_SUPPRESSION_MAX_PROCESSES}
+CLOUD_SHELL_ENABLED=${CLOUD_SHELL_ENABLED_VALUE}
+CLOUD_SHELL_DIRECT_SEND_ENABLED=true
+CLOUD_SHELL_CLIENT_ID=$(dotenv_quote "$CLOUD_SHELL_CLIENT_ID")
+CLOUD_SHELL_CLIENT_SECRET=$(dotenv_quote "$CLOUD_SHELL_CLIENT_SECRET")
+CLOUD_SHELL_REDIRECT_URI=https://${APP_DOMAIN}/auth/google/cloudshell/callback
 ENVFILE
-unset DB_PASSWORD APP_KEY CONTACT_LOOKUP_KEY
+unset DB_PASSWORD APP_KEY CONTACT_LOOKUP_KEY CLOUD_SHELL_CLIENT_SECRET
 chown root:www-data "$ENV_ROOT/.env"
 chmod 0640 "$ENV_ROOT/.env"
 

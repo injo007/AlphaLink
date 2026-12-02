@@ -13,6 +13,8 @@ return [
     'scopes' => ['openid', 'email', 'https://www.googleapis.com/auth/cloud-platform'],
     'http_timeout_seconds' => 8,
     'connect_timeout_seconds' => 3,
-    // Cloud Shell final-hop SMTP is a separate, permanently locked capability until its gate passes.
+    // Cloud Shell final-hop SMTP via PMTA handoff remains locked until its gate passes.
     'live_transport_enabled' => false,
+    // Operator-initiated direct Cloud Shell MX test delivery (bypasses PMTA).
+    'direct_send_enabled' => (bool) env('GOOGLE_CS_DIRECT_SEND_ENABLED', true),
 ];

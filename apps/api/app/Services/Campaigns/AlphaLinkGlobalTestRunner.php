@@ -192,9 +192,15 @@ class AlphaLinkGlobalTestRunner
         $renderedHeader = $this->tagRenderer->render($header, $tags, $placeholders, $messageIndex - 1, $boundaryCache);
         $renderedBody = $this->tagRenderer->render($body, $tags, $placeholders, $messageIndex - 1, $boundaryCache);
         $renderedReturnPath = $this->tagRenderer->render((string) ($configuration['return_path'] ?? ''), $tags, $placeholders, $messageIndex - 1, $boundaryCache);
-        $from = $this->headerAddress($renderedHeader, 'from');
-        $envelopeFrom = trim($renderedReturnPath) !== '' ? $this->mailbox($renderedReturnPath) : $from;
-        if ($from === '' || filter_var($from, FILTER_VALIDATE_EMAIL) === false) {
+        $hasFromHeader = preg_match('/^\s*from\s*:/im', $renderedHeader) === 1;
+        $from = $hasFromHeader ? $this->headerAddress($renderedHeader, 'from') : '';
+        $smtpCandidate = trim((string) ($tags['smtp'] ?? ''));
+        $domainCandidate = trim((string) ($tags['domain'] ?? ''));
+        $fallbackEnvelopeFrom = filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false
+            ? $smtpCandidate
+            : ($domainCandidate !== '' ? 'bounce@'.$domainCandidate : 'noreply@alphalink.local');
+        $envelopeFrom = trim($renderedReturnPath) !== '' ? $this->mailbox($renderedReturnPath) : ($hasFromHeader ? $from : $fallbackEnvelopeFrom);
+        if ($hasFromHeader && ($from === '' || filter_var($from, FILTER_VALIDATE_EMAIL) === false)) {
             throw new \InvalidArgumentException('The message From header must resolve to a valid email address.');
         }
         if ($envelopeFrom === '' || filter_var($envelopeFrom, FILTER_VALIDATE_EMAIL) === false) {

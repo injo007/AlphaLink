@@ -1190,5 +1190,6 @@
             }, 30000);
         })();
     </script>
+    <script src="{{ asset('console-assets/editor-find-replace.js') }}?v={{ substr(sha1_file(public_path('console-assets/editor-find-replace.js')), 0, 12) }}" defer></script>
 </body>
 </html>

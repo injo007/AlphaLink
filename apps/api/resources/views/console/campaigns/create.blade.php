@@ -491,6 +491,12 @@
                 gap: 14px;
                 grid-template-columns: minmax(0, 1fr) minmax(270px, 300px);
             }
+            .campaign-create-layout.is-summary-hidden {
+                grid-template-columns: minmax(0, 1fr);
+            }
+            .campaign-create-layout.is-summary-hidden #campaign-summary {
+                display: none;
+            }
             .campaign-create-layout > *,
             .campaign-create-main,
             .campaign-create-page #campaign-targeting > .row > [class*='col-'],
@@ -645,6 +651,52 @@
                 padding: 10px 12px !important;
                 text-align: left !important;
                 line-height: 1.5;
+            }
+            .campaign-create-page .campaign-usable-tags-bar {
+                align-items: stretch;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                justify-content: space-between;
+                margin: 12px 0;
+            }
+            .campaign-create-page .campaign-usable-tags-bar #campaign-usable-tags {
+                flex: 1 1 320px;
+                margin: 0;
+            }
+            .campaign-create-page #campaign-summary-toggle {
+                align-items: center;
+                background: linear-gradient(110deg, #f6f3ff, #eef2ff);
+                border: 1px solid #d4ccfb;
+                border-radius: 12px;
+                color: #4f2bc4;
+                display: inline-flex;
+                flex: 0 0 auto;
+                font-size: 11px;
+                font-weight: 700;
+                gap: 6px;
+                justify-content: center;
+                padding: 8px 12px;
+                white-space: nowrap;
+                transition: background .15s ease, border-color .15s ease, color .15s ease;
+            }
+            .campaign-create-page #campaign-summary-toggle:hover {
+                background: #ebe4ff;
+                border-color: #b7a2f6;
+                color: #3e1da8;
+            }
+            html[data-command-theme='dark'] .campaign-create-page #campaign-summary-toggle {
+                background: #172347;
+                border-color: #394778;
+                color: #d4b7ff;
+            }
+            @media (max-width: 767.98px) {
+                .campaign-create-page .campaign-usable-tags-bar {
+                    flex-direction: column;
+                }
+                .campaign-create-page #campaign-summary-toggle {
+                    width: 100%;
+                }
             }
             .campaign-create-page #campaign-data { display: flow-root; }
             .campaign-create-page #campaign-usable-tags > .campaign-usable-tag-list { line-height: 1.5; min-width: 0; }
@@ -1315,12 +1367,18 @@
 
         @endunless
         <div id="campaign-data" tabindex="-1">
-        <div class="alert alert-primary alert-dismissible text-center py-2" id="campaign-usable-tags">
-            <strong><i class="fas fa-code campaign-field-icon" aria-hidden="true"></i>USABLE TAGS:</strong>
-            <span class="campaign-usable-tag-list">[server] [main_domain] [ip] [domain] [rdns] [to] [date] [name] __Fname__ __Lname__ [rnd] [smtp] [smtp_name] [api_main_domain] [brand_api] [user] [rnd(N|A|L|U|S|LU|LN|NU)_NUMBER] [text:a|b|c]</span>
-            <small class="sr-only">__Fname__ and __Lname__ insert recipient names, falling back to the email alias when a name is missing. [smtp] and [smtp_name] fill message text; [api_main_domain], [brand_api], and [user] use the selected SMTP username. Option SMTP selects the outbound relay. Start a saved campaign from My Campaigns after suppression and recipient preparation finish.</small>
-            <button type="button" class="btn btn-link btn-sm p-0 ml-1" id="campaign-tags-help" title="SHOW EXAMPLE" aria-label="Show tag examples"><i class="fas fa-question-circle" aria-hidden="true"></i></button>
-            <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">×</span></button>
+        <div class="campaign-usable-tags-bar">
+            <div class="alert alert-primary alert-dismissible text-center py-2" id="campaign-usable-tags">
+                <strong><i class="fas fa-code campaign-field-icon" aria-hidden="true"></i>USABLE TAGS:</strong>
+                <span class="campaign-usable-tag-list">[server] [main_domain] [ip] [domain] [rdns] [to] [date] [name] __Fname__ __Lname__ [rnd] [smtp] [smtp_name] [api_main_domain] [brand_api] [user] [rnd(N|A|L|U|S|LU|LN|NU)_NUMBER] [text:a|b|c]</span>
+                <small class="sr-only">__Fname__ and __Lname__ insert recipient names, falling back to the email alias when a name is missing. [smtp] and [smtp_name] fill message text; [api_main_domain], [brand_api], and [user] use the selected SMTP username. Option SMTP selects the outbound relay. Start a saved campaign from My Campaigns after suppression and recipient preparation finish.</small>
+                <button type="button" class="btn btn-link btn-sm p-0 ml-1" id="campaign-tags-help" title="SHOW EXAMPLE" aria-label="Show tag examples"><i class="fas fa-question-circle" aria-hidden="true"></i></button>
+                <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">×</span></button>
+            </div>
+            <button type="button" id="campaign-summary-toggle" aria-controls="campaign-summary" aria-expanded="true" title="Show or hide Campaign Summary panel">
+                <i class="fas fa-columns" aria-hidden="true"></i>
+                <span>Hide panel</span>
+            </button>
         </div>
         <div class="block block-rounded campaign-email-card">
             <div class="block-header">
@@ -1494,9 +1552,8 @@
                                         <option value="vmta" @selected($setup['route_option'] === 'vmta')>VMTA</option>
                                         <option value="smtp" @selected($setup['route_option'] === 'smtp')>SMTP</option>
                                         <option value="domain" @selected($setup['route_option'] === 'domain')>DOMAIN</option>
-                                        <option value="cloud_shell" disabled>CS (verification pending)</option>
+                                        <option value="cloud_shell" @selected($setup['route_option'] === 'cloud_shell')>CS (Cloud Shell Direct)</option>
                                     </select>
-                                    <small class="form-text text-muted">CS is unavailable for campaign and scheduled delivery. Use Global Tests for operator-initiated CS testing; live delivery is blocked pending verification.</small>
                                 </div>
                                 <div class="form-group col-sm-6 col-md-2">
                                     <label for="send-ip-type"><i class="fas fa-shield-alt campaign-field-icon" aria-hidden="true"></i>Type IP:</label>
@@ -1511,22 +1568,24 @@
                                         <button type="button" class="btn btn-link btn-sm p-0" id="campaign-servers-reload" title="Reload servers and IPs" aria-label="Reload servers and IPs"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                                         <button type="button" class="btn btn-link btn-sm p-0" id="campaign-servers-search" title="Search servers" aria-label="Search servers"><i class="fas fa-search" aria-hidden="true"></i></button>
                                     </label>
-                                    <select id="send-servers" name="send_setup[server_ids][]" class="form-control selectpicker" data-live-search="true" data-actions-box="true" data-size="6" data-selected-text-format="count > 3" title="Select Servers" multiple required>
+                                    <select id="send-servers" name="send_setup[server_ids][]" class="form-control selectpicker" data-live-search="true" data-actions-box="true" data-size="6" data-selected-text-format="count > 3" title="Select Servers" multiple>
                                         @foreach ($sendOptions['servers'] as $server)
                                             <option value="{{ $server['id'] }}" data-panel-url="{{ $server['pmta_panel_url'] }}" data-monitor-url="{{ $server['pmta_panel_display_url'] }}" @selected(in_array((string) $server['id'], $setup['server_ids'], true))>{{ $server['name'] }} | {{ $server['ip'] }}</option>
                                         @endforeach
                                     </select>
                                 </div>
                             </div>
-                            <div class="alert alert-info py-2 mb-2" role="note">
-                                Cloud Shell (CS) is reserved for operator-initiated tests. <a href="{{ route('console.global-tests.index', $workspace->id) }}">Open Global Tests</a>; campaign and scheduled sends cannot use CS.
-                            </div>
                             <div class="form-group">
                                 <div class="campaign-route-pools-heading">
                                     <div><i class="fas fa-share-alt campaign-field-icon" aria-hidden="true"></i><span>Delivery routes</span><small>Choose the outbound route or accounts for this campaign.</small></div>
-                                    <span class="campaign-route-kind" id="send-route-choice-heading">{{ match ($setup['route_option']) { 'smtp' => 'SMTP routes', 'vmta' => 'VMTAs', 'domain' => 'Domains', default => 'IPs' } }}</span>
+                                    <span class="campaign-route-kind" id="send-route-choice-heading">{{ match ($setup['route_option']) { 'smtp' => 'SMTP routes', 'vmta' => 'VMTAs', 'domain' => 'Domains', 'cloud_shell' => 'Cloud Shell accounts', default => 'IPs' } }}</span>
                                 </div>
                                 <select id="send-ips" name="send_setup[ip_ids][]" class="sr-only" aria-hidden="true" tabindex="-1" multiple>
+                                    @if ($setup['route_option'] === 'cloud_shell')
+                                        @foreach (($sendOptions['cloud_shell_accounts'] ?? []) as $csAccount)
+                                            <option value="{{ $csAccount['id'] }}" data-route="cloud_shell" data-route-choice-id="{{ $csAccount['id'] }}" data-server-id="{{ $csAccount['server_id'] ?? '' }}" @selected(in_array((string) $csAccount['id'], $setup['ip_ids'], true))>{{ $csAccount['email'] }} | {{ $csAccount['environment_state'] ?? 'unknown' }}</option>
+                                        @endforeach
+                                    @else
                                     @foreach ($sendOptions['ips'] as $ip)
                                         @php
                                             $routeChoiceLabel = match ($setup['route_option']) {
@@ -1538,6 +1597,7 @@
                                         @endphp
                                         <option value="{{ $ip['id'] }}" data-route="{{ $setup['route_option'] }}" data-route-choice-id="{{ $ip['id'] }}" data-server-id="{{ $ip['server_id'] }}" data-managed-server-ip-id="{{ $ip['managed_server_ip_id'] ?? '' }}" data-pmta-name="{{ $ip['pmta_name'] ?? '' }}" data-username="{{ $ip['username'] ?? '' }}" data-name="{{ $ip['name'] ?? '' }}" data-ip="{{ $ip['ip'] }}" data-dns="{{ $ip['dns'] ?? '' }}" data-vmta-domain="{{ $ip['vmta_domain'] ?? '' }}" data-domain="{{ $ip['domain'] ?? '' }}" data-tracking-host="{{ $ip['tracking_host'] ?? '' }}" @selected(in_array((string) $ip['id'], $setup['ip_ids'], true))>{{ $routeChoiceLabel }}</option>
                                     @endforeach
+                                    @endif
                                 </select>
                                 <div class="campaign-route-picker">
                                     <div class="campaign-route-selector">
@@ -1741,7 +1801,7 @@
                     <p><code>__Fname__</code> Recipient first name · <code>__Lname__</code> Recipient last name. Names are taken from the imported profile and fall back to the email alias when missing.</p>
                     <p><code>[rnd]</code> 18 random characters · <code>[text:a|b|c]</code> Choose one value · <code>[base64:text]</code> Base64 encode · <code>[printable:text]</code> Quoted-printable encode</p>
                     <p><code>[boundary]</code> 30 static characters · <code>[bnd]</code> 30 static characters · <code>[smtp]</code> SMTP username · <code>[smtp_name]</code> SMTP name · <code>[tag]</code> Tag reply extractor · <code>#[token]</code> Track redirect/unsubscribe short links</p>
-                    <p><code>[api_main_domain]</code> Domain after <code>@</code> in the selected SMTP username · <code>[brand_api]</code> brand label without its public suffix (for example, <code>gmail</code> or <code>onmicrosoft</code>) · <code>[user]</code> selected SMTP username alias before <code>@</code></p>
+                    <p><code>[api_main_domain]</code> Domain after <code>@</code> in the selected SMTP username · <code>[brand_api]</code> full domain (including subdomains) after <code>@</code> in the selected SMTP username · <code>[user]</code> selected SMTP username alias before <code>@</code></p>
                     <h4 class="h6">Random tags</h4>
                     <p><code>[rnd]</code> generates 18 random characters. Replace <code>N</code> in a random tag with a number from 1 to 10,000 to set its length. Leaving the literal <code>N</code> uses 18 characters:</p>
                     <ul class="mb-3">
@@ -1939,6 +1999,9 @@
             const testLogLink = document.getElementById('campaign-test-log-link');
             const runCampaignTest = async (item) => {
                 closeMenus();
+                const smtpRouteSelect = document.getElementById('send-route');
+                const smtpSelectedSelect = document.getElementById('send-ips-selected');
+                const smtpRouteCount = smtpRouteSelect?.value === 'smtp' ? (smtpSelectedSelect?.options.length ?? 0) : 0;
                 const testItems = Array.from(document.querySelectorAll('[data-campaign-menu-action="test"]'));
                 const originalMarkup = item.innerHTML;
                 testItems.forEach((button) => {
@@ -1946,7 +2009,13 @@
                     button.setAttribute('aria-busy', 'true');
                 });
                 item.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span class="sr-only">Testing campaign</span>';
-                announce('Campaign Test is running. This page will stay open while PMTA responds.', 'info');
+                if (smtpRouteCount > 10) {
+                    const smtpWarn = `Notice: you are testing ${smtpRouteCount} SMTP accounts at once. Testing more than 10 SMTPs in a single batch may take longer or hit relay timeouts.`;
+                    announce(smtpWarn, 'warning');
+                    window.AlphaLinkToast?.show(smtpWarn, 'warning');
+                } else {
+                    announce('Campaign Test is running. This page will stay open while PMTA responds.', 'info');
+                }
                 actionStatus.scrollIntoView({ block: 'nearest' });
                 if (testLogLink) testLogLink.hidden = true;
 
@@ -2292,7 +2361,8 @@
             const ipSource = document.getElementById('send-ips');
             const availableIps = document.getElementById('send-ips-available');
             const chosenIps = document.getElementById('send-ips-selected');
-            const routeChoiceNames = {ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', domain: 'Domains'};
+            const routeChoiceNames = {ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', domain: 'Domains', cloud_shell: 'Cloud Shell accounts'};
+            let cachedCloudShellAccounts = @json($sendOptions['cloud_shell_accounts'] ?? []);
             const renderDomainReadiness = (records) => {
                 const status = document.getElementById('send-domain-readiness');
                 const pending = (records || []).filter((choice) => choice.verification_pending);
@@ -2343,6 +2413,18 @@
                 document.querySelectorAll('[data-ip-move]').forEach((button) => {
                     button.setAttribute('aria-label', moveLabels[button.dataset.ipMove]);
                 });
+                if (route === 'cloud_shell' && ipSource && Array.isArray(cachedCloudShellAccounts) && cachedCloudShellAccounts.length > 0) {
+                    const hasCsOptions = Array.from(ipSource.options).some((opt) => opt.dataset.route === 'cloud_shell');
+                    if (!hasCsOptions) {
+                        ipSource.replaceChildren();
+                        cachedCloudShellAccounts.forEach((item) => {
+                            const option = new Option(`${item.email} | ${item.environment_state || 'unknown'}`, String(item.id));
+                            option.dataset.route = 'cloud_shell';
+                            option.dataset.serverId = String(item.server_id ?? '');
+                            ipSource.append(option);
+                        });
+                    }
+                }
             };
             const renderIpLists = () => {
                 if (!ipSource || !availableIps || !chosenIps) return;
@@ -2361,6 +2443,13 @@
                 document.getElementById('send-ips-selected-count').textContent = String(selectedIds.size);
                 const availableCount = document.getElementById('send-ips-available-count');
                 if (availableCount) availableCount.textContent = String(Math.max(0, ipSource.options.length - selectedIds.size));
+                const currentRoute = document.getElementById('send-route')?.value || 'ip';
+                if (currentRoute === 'smtp' && selectedIds.size > 10 && window.__alLastSmtpWarnCount !== selectedIds.size) {
+                    window.__alLastSmtpWarnCount = selectedIds.size;
+                    window.AlphaLinkToast?.show(`Notice: ${selectedIds.size} SMTP accounts selected. Testing more than 10 SMTPs at once may be slow or hit relay timeouts.`, 'warning');
+                } else if (currentRoute !== 'smtp' || selectedIds.size <= 10) {
+                    window.__alLastSmtpWarnCount = selectedIds.size;
+                }
             };
             const setIpSelection = (mode) => {
                 const selectedIds = new Set(Array.from(ipSource.options).filter((option) => option.selected).map((option) => option.value));
@@ -2914,7 +3003,7 @@
                 offer_country: select('offerCountry').value || 'ALL',
                 isp_id: select('isp').value,
                 country: select('country').value || 'ALL',
-                server_ids: selectedValues(select('servers')),
+                server_ids: select('route').value === 'cloud_shell' ? [] : selectedValues(select('servers')),
                 route: select('route').value || 'ip',
                 ip_type: select('ipType').value || 'all',
             });
@@ -2962,7 +3051,7 @@
                     element.append(option);
                 });
                 if (element.multiple) {
-                    element.required = ['lists', 'servers', 'ips'].includes(key)
+                    element.required = (['lists', 'ips'].includes(key) || (key === 'servers' && select('route').value !== 'cloud_shell'))
                         && !document.getElementById('campaign-targeting').hidden;
                 } else if (retained === 0) {
                     element.value = '';
@@ -3047,14 +3136,22 @@
                 fill('servers', data.servers, (item) => item.id, (item) => `${item.name} | ${item.ip}`, current.server_ids, 'Select Servers');
                 refreshCampaignDomainOptions(data.campaign_domains);
                 syncRouteChoiceLabels();
-                const routeChoiceLabel = selectedRoute === 'smtp'
+                if (Array.isArray(data.cloud_shell_accounts)) {
+                    cachedCloudShellAccounts = data.cloud_shell_accounts;
+                }
+                const routeChoices = selectedRoute === 'cloud_shell'
+                    ? (data.cloud_shell_accounts || [])
+                    : (data.ips || []);
+                const routeChoiceLabel = selectedRoute === 'cloud_shell'
+                    ? (item) => `${item.email} | ${item.environment_state || 'unknown'}`
+                    : selectedRoute === 'smtp'
                     ? (item) => [item.ip, item.username, item.name, item.dns || 'no DNS'].filter((value) => value !== null && value !== undefined && String(value) !== '').join(' | ')
                     : selectedRoute === 'domain'
                         ? (item) => [item.domain, item.ip, item.server_name].filter(Boolean).join(' | ')
                     : selectedRoute === 'vmta'
                         ? (item) => [item.ip, item.dns || 'no DNS', item.name].filter((value) => value !== null && value !== undefined && String(value) !== '').join(' | ')
                         : (item) => `${item.ip} | ${String(item.type).toUpperCase()} | ${item.dns || 'no DNS'}`;
-                fill('ips', data.ips, (item) => item.id, (item) => `${routeChoiceLabel(item)} (server ${item.server_id})`, current.ip_ids, `Select ${routeChoiceNames[selectedRoute] || 'IPs'}`);
+                fill('ips', routeChoices, (item) => item.id, (item) => selectedRoute === 'cloud_shell' ? routeChoiceLabel(item) : `${routeChoiceLabel(item)} (server ${item.server_id})`, current.ip_ids, `Select ${routeChoiceNames[selectedRoute] || 'IPs'}`);
                 renderIpLists();
                 syncCampaignDomainToRoute();
                 renderDomainReadiness(data.domain_routes);
@@ -3328,6 +3425,11 @@
                 const campaignPickers = window.jQuery('.selectpicker');
                 campaignPickers.selectpicker({ container: 'body' });
                 campaignPickers.each(function () { window.jQuery(this).parent('.bootstrap-select').addClass('campaign-select'); });
+                window.jQuery(select('route')).on('changed.bs.select', () => {
+                    syncRouteChoiceLabels();
+                    renderIpLists();
+                    loadOptions();
+                });
             }
             if (snapshotProgress.dataset.progressUrl) {
                 campaignSaved = true;
@@ -3416,6 +3518,33 @@
             if (failoverToggle && failoverOptions) {
                 failoverToggle.addEventListener('change', () => {
                     failoverOptions.classList.toggle('d-none', !failoverToggle.checked);
+                });
+            }
+
+            const summaryLayout = document.querySelector('.campaign-create-layout');
+            const summaryToggle = document.getElementById('campaign-summary-toggle');
+            const summaryStorageKey = 'alphalink:campaign-summary-hidden';
+            const applySummaryVisibility = (hidden) => {
+                if (!summaryLayout || !summaryToggle) return;
+                summaryLayout.classList.toggle('is-summary-hidden', hidden);
+                summaryToggle.setAttribute('aria-expanded', String(!hidden));
+                const label = summaryToggle.querySelector('span');
+                const icon = summaryToggle.querySelector('i');
+                if (label) label.textContent = hidden ? 'Show panel' : 'Hide panel';
+                if (icon) icon.className = hidden ? 'fas fa-eye' : 'fas fa-columns';
+            };
+            if (summaryLayout && summaryToggle) {
+                let initialHidden = false;
+                try {
+                    initialHidden = window.localStorage.getItem(summaryStorageKey) === '1';
+                } catch {}
+                applySummaryVisibility(initialHidden);
+                summaryToggle.addEventListener('click', () => {
+                    const nextHidden = !summaryLayout.classList.contains('is-summary-hidden');
+                    applySummaryVisibility(nextHidden);
+                    try {
+                        window.localStorage.setItem(summaryStorageKey, nextHidden ? '1' : '0');
+                    } catch {}
                 });
             }
         })();

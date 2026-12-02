@@ -491,6 +491,12 @@
                 gap: 14px;
                 grid-template-columns: minmax(0, 1fr) minmax(270px, 300px);
             }
+            .campaign-create-layout.is-summary-hidden {
+                grid-template-columns: minmax(0, 1fr);
+            }
+            .campaign-create-layout.is-summary-hidden #campaign-summary {
+                display: none;
+            }
             .campaign-create-layout > *,
             .campaign-create-main,
             .campaign-create-page #campaign-targeting > .row > [class*='col-'],
@@ -645,6 +651,52 @@
                 padding: 10px 12px !important;
                 text-align: left !important;
                 line-height: 1.5;
+            }
+            .campaign-create-page .campaign-usable-tags-bar {
+                align-items: stretch;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                justify-content: space-between;
+                margin: 12px 0;
+            }
+            .campaign-create-page .campaign-usable-tags-bar #campaign-usable-tags {
+                flex: 1 1 320px;
+                margin: 0;
+            }
+            .campaign-create-page #campaign-summary-toggle {
+                align-items: center;
+                background: linear-gradient(110deg, #f6f3ff, #eef2ff);
+                border: 1px solid #d4ccfb;
+                border-radius: 12px;
+                color: #4f2bc4;
+                display: inline-flex;
+                flex: 0 0 auto;
+                font-size: 11px;
+                font-weight: 700;
+                gap: 6px;
+                justify-content: center;
+                padding: 8px 12px;
+                white-space: nowrap;
+                transition: background .15s ease, border-color .15s ease, color .15s ease;
+            }
+            .campaign-create-page #campaign-summary-toggle:hover {
+                background: #ebe4ff;
+                border-color: #b7a2f6;
+                color: #3e1da8;
+            }
+            html[data-command-theme='dark'] .campaign-create-page #campaign-summary-toggle {
+                background: #172347;
+                border-color: #394778;
+                color: #d4b7ff;
+            }
+            @media (max-width: 767.98px) {
+                .campaign-create-page .campaign-usable-tags-bar {
+                    flex-direction: column;
+                }
+                .campaign-create-page #campaign-summary-toggle {
+                    width: 100%;
+                }
             }
             .campaign-create-page #campaign-data { display: flow-root; }
             .campaign-create-page #campaign-usable-tags > .campaign-usable-tag-list { line-height: 1.5; min-width: 0; }
@@ -1315,12 +1367,18 @@
 
         @endunless
         <div id="campaign-data" tabindex="-1">
-        <div class="alert alert-primary alert-dismissible text-center py-2" id="campaign-usable-tags">
-            <strong><i class="fas fa-code campaign-field-icon" aria-hidden="true"></i>USABLE TAGS:</strong>
-            <span class="campaign-usable-tag-list">[server] [main_domain] [ip] [domain] [rdns] [to] [date] [name] __Fname__ __Lname__ [rnd] [smtp] [smtp_name] [api_main_domain] [brand_api] [user] [rnd(N|A|L|U|S|LU|LN|NU)_NUMBER] [text:a|b|c]</span>
-            <small class="sr-only">__Fname__ and __Lname__ insert recipient names, falling back to the email alias when a name is missing. [smtp] and [smtp_name] fill message text; [api_main_domain], [brand_api], and [user] use the selected SMTP username. Option SMTP selects the outbound relay. Start a saved campaign from My Campaigns after suppression and recipient preparation finish.</small>
-            <button type="button" class="btn btn-link btn-sm p-0 ml-1" id="campaign-tags-help" title="SHOW EXAMPLE" aria-label="Show tag examples"><i class="fas fa-question-circle" aria-hidden="true"></i></button>
-            <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">×</span></button>
+        <div class="campaign-usable-tags-bar">
+            <div class="alert alert-primary alert-dismissible text-center py-2" id="campaign-usable-tags">
+                <strong><i class="fas fa-code campaign-field-icon" aria-hidden="true"></i>USABLE TAGS:</strong>
+                <span class="campaign-usable-tag-list">[server] [main_domain] [ip] [domain] [rdns] [to] [date] [name] __Fname__ __Lname__ [rnd] [smtp] [smtp_name] [api_main_domain] [brand_api] [user] [rnd(N|A|L|U|S|LU|LN|NU)_NUMBER] [text:a|b|c]</span>
+                <small class="sr-only">__Fname__ and __Lname__ insert recipient names, falling back to the email alias when a name is missing. [smtp] and [smtp_name] fill message text; [api_main_domain], [brand_api], and [user] use the selected SMTP username. Option SMTP selects the outbound relay. Start a saved campaign from My Campaigns after suppression and recipient preparation finish.</small>
+                <button type="button" class="btn btn-link btn-sm p-0 ml-1" id="campaign-tags-help" title="SHOW EXAMPLE" aria-label="Show tag examples"><i class="fas fa-question-circle" aria-hidden="true"></i></button>
+                <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">×</span></button>
+            </div>
+            <button type="button" id="campaign-summary-toggle" aria-controls="campaign-summary" aria-expanded="true" title="Show or hide Campaign Summary panel">
+                <i class="fas fa-columns" aria-hidden="true"></i>
+                <span>Hide panel</span>
+            </button>
         </div>
         <div class="block block-rounded campaign-email-card">
             <div class="block-header">
@@ -1738,7 +1796,7 @@
                     <p><code>__Fname__</code> Recipient first name · <code>__Lname__</code> Recipient last name. Names are taken from the imported profile and fall back to the email alias when missing.</p>
                     <p><code>[rnd]</code> 18 random characters · <code>[text:a|b|c]</code> Choose one value · <code>[base64:text]</code> Base64 encode · <code>[printable:text]</code> Quoted-printable encode</p>
                     <p><code>[boundary]</code> 30 static characters · <code>[bnd]</code> 30 static characters · <code>[smtp]</code> SMTP username · <code>[smtp_name]</code> SMTP name · <code>[tag]</code> Tag reply extractor · <code>#[token]</code> Track redirect/unsubscribe short links</p>
-                    <p><code>[api_main_domain]</code> Domain after <code>@</code> in the selected SMTP username · <code>[brand_api]</code> brand label without its public suffix (for example, <code>gmail</code> or <code>onmicrosoft</code>) · <code>[user]</code> selected SMTP username alias before <code>@</code></p>
+                    <p><code>[api_main_domain]</code> Domain after <code>@</code> in the selected SMTP username · <code>[brand_api]</code> full domain (including subdomains) after <code>@</code> in the selected SMTP username · <code>[user]</code> selected SMTP username alias before <code>@</code></p>
                     <h4 class="h6">Random tags</h4>
                     <p><code>[rnd]</code> generates 18 random characters. Replace <code>N</code> in a random tag with a number from 1 to 10,000 to set its length. Leaving the literal <code>N</code> uses 18 characters:</p>
                     <ul class="mb-3">
@@ -1936,6 +1994,7 @@
             const testLogLink = document.getElementById('campaign-test-log-link');
             const runCampaignTest = async (item) => {
                 closeMenus();
+                const smtpRouteCount = routeOption?.value === 'smtp' ? (selectedIps?.options.length ?? 0) : 0;
                 const testItems = Array.from(document.querySelectorAll('[data-campaign-menu-action="test"]'));
                 const originalMarkup = item.innerHTML;
                 testItems.forEach((button) => {
@@ -1943,7 +2002,13 @@
                     button.setAttribute('aria-busy', 'true');
                 });
                 item.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span class="sr-only">Testing campaign</span>';
-                announce('Campaign Test is running. This page will stay open while PMTA responds.', 'info');
+                if (smtpRouteCount > 10) {
+                    const smtpWarn = `Notice: you are testing ${smtpRouteCount} SMTP accounts at once. Testing more than 10 SMTPs in a single batch may take longer or hit relay timeouts.`;
+                    announce(smtpWarn, 'warning');
+                    window.AlphaLinkToast?.show(smtpWarn, 'warning');
+                } else {
+                    announce('Campaign Test is running. This page will stay open while PMTA responds.', 'info');
+                }
                 actionStatus.scrollIntoView({ block: 'nearest' });
                 if (testLogLink) testLogLink.hidden = true;
 
@@ -3418,6 +3483,33 @@
             if (failoverToggle && failoverOptions) {
                 failoverToggle.addEventListener('change', () => {
                     failoverOptions.classList.toggle('d-none', !failoverToggle.checked);
+                });
+            }
+
+            const summaryLayout = document.querySelector('.campaign-create-layout');
+            const summaryToggle = document.getElementById('campaign-summary-toggle');
+            const summaryStorageKey = 'alphalink:campaign-summary-hidden';
+            const applySummaryVisibility = (hidden) => {
+                if (!summaryLayout || !summaryToggle) return;
+                summaryLayout.classList.toggle('is-summary-hidden', hidden);
+                summaryToggle.setAttribute('aria-expanded', String(!hidden));
+                const label = summaryToggle.querySelector('span');
+                const icon = summaryToggle.querySelector('i');
+                if (label) label.textContent = hidden ? 'Show panel' : 'Hide panel';
+                if (icon) icon.className = hidden ? 'fas fa-eye' : 'fas fa-columns';
+            };
+            if (summaryLayout && summaryToggle) {
+                let initialHidden = false;
+                try {
+                    initialHidden = window.localStorage.getItem(summaryStorageKey) === '1';
+                } catch {}
+                applySummaryVisibility(initialHidden);
+                summaryToggle.addEventListener('click', () => {
+                    const nextHidden = !summaryLayout.classList.contains('is-summary-hidden');
+                    applySummaryVisibility(nextHidden);
+                    try {
+                        window.localStorage.setItem(summaryStorageKey, nextHidden ? '1' : '0');
+                    } catch {}
                 });
             }
         })();

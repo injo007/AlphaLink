@@ -1111,4 +1111,158 @@ class AlphaLinkCampaignSendCatalog
 
         return (int) $id;
     }
+
+    /**
+     * Build a lightweight summary of domains and IPs/routes used by each campaign/warmup setup.
+     *
+     * @param  array<string, array<string, mixed>>  $setupsById
+     * @return array<string, array{route_option: string, domains: list<string>, ips: list<array{server: string, ip: string, domain: string, rdns: string, label: string}>}>
+     */
+    public function summarizeRoutesForSetups(Workspace $workspace, array $setupsById): array
+    {
+        $numericIds = [];
+        $pmtaSmtpIds = [];
+        $cloudShellIds = [];
+
+        foreach ($setupsById as $setup) {
+            $routeOption = (string) ($setup['route_option'] ?? 'ip');
+            foreach ((array) ($setup['ip_ids'] ?? []) as $rawId) {
+                $id = (string) $rawId;
+                if (str_starts_with($id, 'pmta-smtp:')) {
+                    $num = substr($id, 10);
+                    if (ctype_digit($num)) {
+                        $pmtaSmtpIds[] = (int) $num;
+                    }
+                } elseif ($routeOption === 'cloud_shell') {
+                    if ($id !== '') {
+                        $cloudShellIds[] = $id;
+                    }
+                } elseif (ctype_digit($id)) {
+                    $numericIds[] = (int) $id;
+                }
+            }
+        }
+
+        $numericIds = array_values(array_unique($numericIds));
+        $pmtaSmtpIds = array_values(array_unique($pmtaSmtpIds));
+        $cloudShellIds = array_values(array_unique($cloudShellIds));
+
+        $pmtaSmtpConfigs = $pmtaSmtpIds === []
+            ? collect()
+            : PmtaSmtpConfig::query()
+                ->with('server:id,name,ip_address')
+                ->where('workspace_id', $workspace->getKey())
+                ->whereIn('id', $pmtaSmtpIds)
+                ->get(['id', 'managed_server_id', 'managed_server_ip_id', 'ip', 'username'])
+                ->keyBy('id');
+
+        $extraIpIds = $pmtaSmtpConfigs->pluck('managed_server_ip_id')->filter()->map(fn ($id): int => (int) $id)->all();
+        $allIpIds = array_values(array_unique(array_merge($numericIds, $extraIpIds)));
+
+        $ipsById = $allIpIds === []
+            ? collect()
+            : ManagedServerIp::withTrashed()
+                ->with(['domain:id,domain', 'server:id,name,ip_address'])
+                ->where('workspace_id', $workspace->getKey())
+                ->whereIn('id', $allIpIds)
+                ->get(['id', 'managed_server_id', 'sending_domain_id', 'ip', 'dns', 'type'])
+                ->keyBy('id');
+
+        $mtasById = $numericIds === []
+            ? collect()
+            : ManagedServerMta::query()
+                ->with(['server:id,name,ip_address', 'serverIp.domain:id,domain'])
+                ->where('workspace_id', $workspace->getKey())
+                ->whereIn('id', $numericIds)
+                ->get(['id', 'managed_server_id', 'managed_server_ip_id', 'type', 'name', 'username', 'domain', 'ip'])
+                ->keyBy('id');
+
+        $csById = $cloudShellIds === []
+            ? collect()
+            : WorkspaceCloudShellAccount::query()
+                ->with('managedServer:id,name,ip_address')
+                ->where('workspace_id', $workspace->getKey())
+                ->whereIn('id', $cloudShellIds)
+                ->get(['id', 'email', 'managed_server_id'])
+                ->keyBy('id');
+
+        $summaries = [];
+        foreach ($setupsById as $key => $setup) {
+            $routeOption = strtolower(trim((string) ($setup['route_option'] ?? 'ip')));
+            $domains = [];
+            $selectedDomain = trim((string) ($setup['domain'] ?? ''));
+            if ($selectedDomain !== '' && strtoupper($selectedDomain) !== 'ALL') {
+                $domains[] = $selectedDomain;
+            }
+            $ipRows = [];
+
+            foreach ((array) ($setup['ip_ids'] ?? []) as $rawId) {
+                $id = (string) $rawId;
+                if (str_starts_with($id, 'pmta-smtp:')) {
+                    $cfg = $pmtaSmtpConfigs->get((int) substr($id, 10));
+                    if ($cfg) {
+                        $linkedIp = $ipsById->get((int) $cfg->managed_server_ip_id);
+                        $domain = trim((string) ($linkedIp?->domain?->domain ?? $linkedIp?->dns ?? ''));
+                        if ($domain !== '') {
+                            $domains[] = $domain;
+                        }
+                        $ipRows[] = [
+                            'server' => (string) ($cfg->server?->name ?? 'Server'),
+                            'ip' => (string) ($cfg->ip ?: ($linkedIp?->ip ?? '')),
+                            'domain' => $domain,
+                            'rdns' => (string) ($linkedIp?->dns ?? ''),
+                            'label' => (string) ($cfg->username ?: 'SMTP'),
+                        ];
+                    }
+                } elseif ($routeOption === 'cloud_shell') {
+                    $cs = $csById->get($id);
+                    if ($cs) {
+                        $emailDomain = str_contains((string) $cs->email, '@') ? (string) substr((string) $cs->email, strrpos((string) $cs->email, '@') + 1) : '';
+                        if ($emailDomain !== '') {
+                            $domains[] = $emailDomain;
+                        }
+                        $ipRows[] = [
+                            'server' => (string) ($cs->managedServer?->name ?? 'Cloud Shell'),
+                            'ip' => (string) ($cs->managedServer?->ip_address ?? 'CS'),
+                            'domain' => $emailDomain,
+                            'rdns' => '',
+                            'label' => (string) $cs->email,
+                        ];
+                    }
+                } elseif (in_array($routeOption, ['vmta', 'smtp'], true) && ctype_digit($id) && ($mta = $mtasById->get((int) $id))) {
+                    $domain = trim((string) ($mta->domain ?: ($mta->serverIp?->domain?->domain ?? $mta->serverIp?->dns ?? '')));
+                    if ($domain !== '') {
+                        $domains[] = $domain;
+                    }
+                    $ipRows[] = [
+                        'server' => (string) ($mta->server?->name ?? 'Server'),
+                        'ip' => (string) ($mta->ip ?: ($mta->serverIp?->ip ?? '')),
+                        'domain' => $domain,
+                        'rdns' => (string) ($mta->serverIp?->dns ?? ''),
+                        'label' => (string) ($mta->username ?: $mta->name),
+                    ];
+                } elseif (ctype_digit($id) && ($ip = $ipsById->get((int) $id))) {
+                    $domain = trim((string) ($ip->domain?->domain ?? $ip->dns ?? ''));
+                    if ($domain !== '') {
+                        $domains[] = $domain;
+                    }
+                    $ipRows[] = [
+                        'server' => (string) ($ip->server?->name ?? 'Server'),
+                        'ip' => (string) $ip->ip,
+                        'domain' => $domain,
+                        'rdns' => (string) ($ip->dns ?? ''),
+                        'label' => strtoupper((string) ($ip->type ?? 'IP')),
+                    ];
+                }
+            }
+
+            $summaries[(string) $key] = [
+                'route_option' => $routeOption !== '' ? $routeOption : 'ip',
+                'domains' => array_values(array_unique(array_filter($domains))),
+                'ips' => $ipRows,
+            ];
+        }
+
+        return $summaries;
+    }
 }

@@ -309,7 +309,7 @@
                                         @if ($campaign->kind === 'marketing')
                                             <a class="btn btn-link btn-sm campaign-register-icon-action" href="{{ route('console.campaigns.edit', [$workspace->id, $campaign->id]) }}" title="Edit campaign" aria-label="Edit {{ $campaign->name }}"><i class="fas fa-edit" aria-hidden="true"></i></a>
                                         @endif
-                                        <button type="button" class="btn btn-link btn-sm campaign-register-icon-action" disabled title="Editing selected IPs is not implemented in AlphaLink." aria-label="Edit IPs unavailable for {{ $campaign->name }}"><i class="fas fa-list" aria-hidden="true"></i></button>
+                                        <button type="button" class="btn btn-link btn-sm campaign-register-icon-action" data-campaign-routes-open data-campaign-name="{{ $campaign->name }}" data-campaign-routes="{{ json_encode($register['routes_summary'] ?? ['route_option' => 'ip', 'domains' => [], 'ips' => []]) }}" title="View domains & IPs used" aria-label="View domains and IPs for {{ $campaign->name }}"><i class="fas fa-network-wired" aria-hidden="true"></i></button>
                                     @endif
                                     @unless ($showOperatorCampaigns)
                                         <button type="button" class="btn btn-link btn-sm campaign-register-icon-action" data-campaign-statistics-toggle data-campaign-id="{{ $campaign->id }}" aria-expanded="false" aria-controls="campaign-statistics-{{ $campaign->id }}" data-statistics-url="{{ route('console.campaign-statistics.index', [$workspace->id, 'campaign_id' => $campaign->id, 'from' => $from->toDateString(), 'to' => $to->toDateString(), 'inline' => 1]) }}" title="Show campaign statistics and focus analytics" aria-label="Show statistics for {{ $campaign->name }}"><i class="fas fa-chart-bar" aria-hidden="true"></i></button>
@@ -581,6 +581,38 @@
         </div>
         <div id="campaign-clone-dialog-content" aria-live="polite">
             <p class="text-muted mb-0">Loading campaign settings…</p>
+        </div>
+    </dialog>
+
+    <dialog id="campaign-routes-dialog" class="campaign-clone-dialog" aria-labelledby="campaign-routes-dialog-title" aria-modal="true">
+        <div class="campaign-clone-dialog-header">
+            <div>
+                <h2 id="campaign-routes-dialog-title">Domains &amp; IPs</h2>
+                <p id="campaign-routes-dialog-subtitle" class="text-muted small mb-0"></p>
+            </div>
+            <button type="button" class="btn btn-sm btn-alt-secondary" data-campaign-routes-close aria-label="Close domains and IPs dialog"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>
+        <div id="campaign-routes-dialog-content">
+            <div class="mb-3">
+                <div class="small font-weight-bold text-uppercase text-muted mb-1">Domains Used</div>
+                <div id="campaign-routes-domains" class="d-flex flex-wrap" style="gap: 6px;"></div>
+            </div>
+            <div>
+                <div class="small font-weight-bold text-uppercase text-muted mb-1">IPs / Routes Used</div>
+                <div class="table-responsive" style="max-height: 320px;">
+                    <table class="table table-sm table-bordered mb-0">
+                        <thead>
+                            <tr>
+                                <th>Server</th>
+                                <th>IP / Route</th>
+                                <th>Domain</th>
+                                <th>rDNS</th>
+                            </tr>
+                        </thead>
+                        <tbody id="campaign-routes-ips-body"></tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </dialog>
 
@@ -2225,6 +2257,72 @@
                         positionIspPopover();
                     }
                 }, true);
+            }
+
+            const routesDialog = document.getElementById('campaign-routes-dialog');
+            const routesSubtitle = document.getElementById('campaign-routes-dialog-subtitle');
+            const routesDomainsEl = document.getElementById('campaign-routes-domains');
+            const routesIpsBody = document.getElementById('campaign-routes-ips-body');
+            if (routesDialog && routesDomainsEl && routesIpsBody) {
+                const closeRoutesDialog = () => {
+                    if (routesDialog.open) routesDialog.close();
+                };
+                document.querySelectorAll('[data-campaign-routes-close]').forEach((btn) => btn.addEventListener('click', closeRoutesDialog));
+                routesDialog.addEventListener('click', (event) => {
+                    if (event.target === routesDialog) closeRoutesDialog();
+                });
+                document.querySelectorAll('[data-campaign-routes-open]').forEach((trigger) => {
+                    trigger.addEventListener('click', () => {
+                        let data = { route_option: 'ip', domains: [], ips: [] };
+                        try {
+                            data = JSON.parse(trigger.dataset.campaignRoutes || '{}');
+                        } catch {}
+                        const name = trigger.dataset.campaignName || 'Campaign';
+                        const mode = String(data.route_option || 'ip').toUpperCase();
+                        if (routesSubtitle) routesSubtitle.textContent = `${name} · Mode: ${mode}`;
+
+                        routesDomainsEl.innerHTML = '';
+                        const domains = Array.isArray(data.domains) ? data.domains : [];
+                        if (domains.length === 0) {
+                            const empty = document.createElement('span');
+                            empty.className = 'text-muted small';
+                            empty.textContent = 'No domains assigned.';
+                            routesDomainsEl.appendChild(empty);
+                        } else {
+                            domains.forEach((d) => {
+                                const badge = document.createElement('span');
+                                badge.className = 'badge badge-primary';
+                                badge.textContent = String(d);
+                                routesDomainsEl.appendChild(badge);
+                            });
+                        }
+
+                        routesIpsBody.innerHTML = '';
+                        const ips = Array.isArray(data.ips) ? data.ips : [];
+                        if (ips.length === 0) {
+                            const tr = document.createElement('tr');
+                            const td = document.createElement('td');
+                            td.colSpan = 4;
+                            td.className = 'text-muted text-center small';
+                            td.textContent = 'No IPs or routes selected.';
+                            tr.appendChild(td);
+                            routesIpsBody.appendChild(tr);
+                        } else {
+                            ips.forEach((row) => {
+                                const tr = document.createElement('tr');
+                                [row.server || '—', row.ip || row.label || '—', row.domain || '—', row.rdns || '—'].forEach((val) => {
+                                    const td = document.createElement('td');
+                                    td.className = 'small';
+                                    td.textContent = String(val);
+                                    tr.appendChild(td);
+                                });
+                                routesIpsBody.appendChild(tr);
+                            });
+                        }
+
+                        routesDialog.showModal();
+                    });
+                });
             }
 
             updateSelection();

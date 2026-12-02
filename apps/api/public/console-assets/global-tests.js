@@ -1177,6 +1177,11 @@
             showToast(message, 'warning');
             return;
         }
+        if (optionSelect.value === 'smtp' && ipIds.length > 10) {
+            const smtpWarn = `Notice: you are testing ${ipIds.length} SMTP accounts at once. Testing more than 10 SMTPs in a single batch may take longer or hit relay timeouts.`;
+            setStatus(smtpWarn, 'warning');
+            showToast(smtpWarn, 'warning');
+        }
         if (emailTests.length * ipIds.length * repeatValue > maxMessages) {
             const message = `Reduce this run to ${maxMessages} messages or fewer.`;
             setStatus(message, 'warning');

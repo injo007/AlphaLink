@@ -22,6 +22,7 @@ use App\Services\Campaigns\AlphaLinkCampaignSendCatalog;
 use App\Services\Campaigns\CampaignSendTypeCatalog;
 use App\Services\Campaigns\PrepareWarmupSendRun;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -288,11 +289,16 @@ class WorkspaceMailerOperationsConsoleController extends Controller
             ->whereIn('campaign_id', $workspace->campaigns()->where('created_by', $request->user()->getKey())->where('kind', 'warmup')->select('id'))
             ->whereIn('state', ['planned', 'running'])
             ->count();
-        $pageRows->each(function (Campaign $campaign) use ($payloads, $serverNames, $seedCounts, $warmupRuns, $currentRevisionRuns): void {
+        $routesSummaries = app(AlphaLinkCampaignSendCatalog::class)->summarizeRoutesForSetups(
+            $workspace,
+            $payloads->map(fn (array $payload): array => (array) ($payload['send_setup'] ?? []))->all(),
+        );
+        $pageRows->each(function (Campaign $campaign) use ($payloads, $serverNames, $seedCounts, $warmupRuns, $currentRevisionRuns, $routesSummaries): void {
             $payload = $payloads->get((string) $campaign->getKey(), []);
             $setup = (array) ($payload['send_setup'] ?? []);
             $revisionId = (string) ($campaign->latestRevision?->getKey() ?? '');
             $campaign->setAttribute('warmup_config', $payload);
+            $campaign->setAttribute('warmup_routes_summary', $routesSummaries[(string) $campaign->getKey()] ?? ['route_option' => 'ip', 'domains' => [], 'ips' => []]);
             $campaign->setAttribute('warmup_servers', collect($setup['server_ids'] ?? [])->map(fn ($id): string => (string) ($serverNames->get($id) ?? 'Unknown server'))->values());
             $campaign->setAttribute('warmup_seed_count', collect($payload['seed_list_ids'] ?? [])->sum(fn ($id): int => (int) ($seedCounts->get((int) $id)?->emails_count ?? 0)));
             $campaign->setAttribute('warmup_seed_lists', count($payload['seed_list_ids'] ?? []));
@@ -348,6 +354,148 @@ class WorkspaceMailerOperationsConsoleController extends Controller
         $content = $this->validatedWarmupContent($request, $workspace, $catalog);
 
         return $this->saveWarmupSubmission($request, $workspace, $draft, $content, $sendRun);
+    }
+
+    public function quickEditWarmupData(Request $request, string $workspace, string $campaign, AlphaLinkCampaignSendCatalog $catalog): JsonResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $this->authorizeWarmupOperation($workspace);
+        $draft = $this->draftFor($request->user(), $workspace, $campaign, 'warmup');
+        $payload = (array) ($draft->latestRevision?->payload ?? []);
+        $setup = (array) ($payload['send_setup'] ?? []);
+        $route = (string) ($setup['route_option'] ?? 'ip');
+        $ipType = (string) ($setup['ip_type'] ?? 'all');
+        $serverIds = array_values(array_map('strval', (array) ($setup['server_ids'] ?? [])));
+
+        $availableIps = [];
+        if ($serverIds !== []) {
+            $options = $catalog->options($workspace, $request->user(), (string) $workspace->pivot->role, [
+                'server_ids' => $serverIds,
+                'route' => $route,
+                'ip_type' => $ipType,
+            ]);
+            $availableIps = collect($options['ips'] ?? [])->map(function ($choice): array {
+                $row = (array) $choice;
+                $label = trim((string) ($row['ip'] ?? $row['name'] ?? $row['id'] ?? ''));
+                if (! empty($row['domain'])) {
+                    $label .= ' · '.$row['domain'];
+                } elseif (! empty($row['dns'])) {
+                    $label .= ' · '.$row['dns'];
+                }
+                if (! empty($row['server_name'])) {
+                    $label = $row['server_name'].' | '.$label;
+                }
+
+                return [
+                    'id' => (string) ($row['id'] ?? ''),
+                    'label' => $label,
+                ];
+            })->filter(fn (array $item): bool => $item['id'] !== '')->values()->all();
+        }
+
+        return response()->json([
+            'name' => (string) $draft->name,
+            'header' => (string) ($payload['header'] ?? ''),
+            'html_body' => (string) ($payload['html_body'] ?? $payload['body'] ?? ''),
+            'send_type' => (string) ($payload['send_type'] ?? $setup['send_type'] ?? 'delay'),
+            'sleep_email' => (int) ($payload['sleep_email'] ?? $setup['parameters']['sleep_email'] ?? 0),
+            'sleep_ip' => (int) ($payload['sleep_ip'] ?? $setup['parameters']['sleep_ip'] ?? 0),
+            'fraction_ip' => (int) ($payload['fraction_ip'] ?? $setup['parameters']['fraction_ip'] ?? 1),
+            'route_option' => $route,
+            'ip_ids' => array_values(array_map('strval', (array) ($setup['ip_ids'] ?? []))),
+            'available_ips' => $availableIps,
+        ]);
+    }
+
+    public function quickUpdateWarmup(Request $request, string $workspace, string $campaign, AlphaLinkCampaignSendCatalog $catalog): JsonResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $this->authorizeWarmupOperation($workspace);
+        $draft = $this->draftFor($request->user(), $workspace, $campaign, 'warmup');
+
+        $data = $request->validate([
+            'header' => ['required', 'string', 'max:50000'],
+            'html_body' => ['required', 'string', 'max:1000000'],
+            'send_type' => ['required', Rule::in(self::WARMUP_SEND_TYPES)],
+            'sleep_email' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'sleep_ip' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'fraction_ip' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
+            'ip_ids' => ['nullable', 'array', 'max:1000'],
+            'ip_ids.*' => ['string', 'max:80', 'distinct'],
+        ]);
+
+        $revision = $draft->latestRevision;
+        abort_unless($revision !== null, 404, 'Warmup revision not found.');
+        $existingPayload = (array) $revision->payload;
+        $existingSetup = (array) ($existingPayload['send_setup'] ?? []);
+        $route = (string) ($existingSetup['route_option'] ?? 'ip');
+        $ipType = (string) ($existingSetup['ip_type'] ?? 'all');
+        $serverIds = array_values(array_map('strval', (array) ($existingSetup['server_ids'] ?? [])));
+        $requestedIpIds = array_key_exists('ip_ids', $data)
+            ? array_values(array_map('strval', (array) ($data['ip_ids'] ?? [])))
+            : array_values(array_map('strval', (array) ($existingSetup['ip_ids'] ?? [])));
+
+        if ($serverIds !== [] && $requestedIpIds !== []) {
+            $validated = $catalog->validateRevisionRouting(
+                $workspace,
+                $request->user(),
+                (string) $workspace->pivot->role,
+                $route,
+                $ipType,
+                $serverIds,
+                $requestedIpIds,
+            );
+            $requestedIpIds = $validated['ip_ids'];
+        }
+
+        $sleepEmail = (int) ($data['sleep_email'] ?? $existingPayload['sleep_email'] ?? 0);
+        $sleepIp = (int) ($data['sleep_ip'] ?? $existingPayload['sleep_ip'] ?? 0);
+        $fractionIp = max(1, (int) ($data['fraction_ip'] ?? $existingPayload['fraction_ip'] ?? 1));
+        $sendType = (string) $data['send_type'];
+
+        DB::transaction(function () use ($draft, $revision, $data, $requestedIpIds, $sleepEmail, $sleepIp, $fractionIp, $sendType): void {
+            $lockedRevision = $draft->revisions()->whereKey($revision->getKey())->lockForUpdate()->firstOrFail();
+            $payload = (array) $lockedRevision->payload;
+            $setup = (array) ($payload['send_setup'] ?? []);
+            $params = (array) ($setup['parameters'] ?? []);
+
+            $payload['header'] = (string) $data['header'];
+            $payload['html_body'] = (string) $data['html_body'];
+            $payload['send_type'] = $sendType;
+            $payload['sleep_email'] = $sleepEmail;
+            $payload['sleep_ip'] = $sleepIp;
+            $payload['fraction_ip'] = $fractionIp;
+
+            $setup['ip_ids'] = $requestedIpIds;
+            $setup['send_type'] = $sendType;
+            $params['sleep_email'] = $sleepEmail;
+            $params['sleep_ip'] = $sleepIp;
+            $params['fraction_ip'] = $fractionIp;
+            $setup['parameters'] = $params;
+            $payload['send_setup'] = $setup;
+
+            $lockedRevision->forceFill(['payload' => $payload])->save();
+
+            WarmupSendRun::query()
+                ->where('campaign_id', $draft->getKey())
+                ->where('revision_id', $lockedRevision->getKey())
+                ->whereIn('state', ['planned', 'running', 'paused'])
+                ->lockForUpdate()
+                ->get()
+                ->each(function (WarmupSendRun $run) use ($sleepEmail, $sleepIp, $fractionIp, $sendType): void {
+                    $options = (array) ($run->execution_options ?? []);
+                    $options['sleep_email_ms'] = $sleepEmail;
+                    $options['sleep_ip_ms'] = $sleepIp;
+                    $options['fraction_ip'] = $fractionIp;
+                    $options['send_type'] = $sendType;
+                    $run->forceFill(['execution_options' => $options])->save();
+                });
+        });
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'Warmup settings updated without interrupting the active send.',
+        ]);
     }
 
     public function sendWarmup(Request $request, string $workspace, string $campaign, PrepareWarmupSendRun $sendRun): RedirectResponse

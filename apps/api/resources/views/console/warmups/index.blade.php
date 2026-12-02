@@ -221,6 +221,8 @@
                                         <button class="campaign-register-icon-action" type="button" data-warmup-analytics-trigger="{{ $draft->id }}" aria-controls="warmup-analytics-panel" title="View Warmup analytics" aria-label="View analytics for {{ $draft->name }}"><i class="fas fa-chart-line" aria-hidden="true"></i></button>
                                         @if ($draft->is_active)
                                             <a class="campaign-register-icon-action" href="{{ route('console.warmups.edit', [$workspace->id, $draft->id]) }}" title="Edit Warmup" aria-label="Edit Warmup"><i class="fas fa-edit" aria-hidden="true"></i></a>
+                                            <button class="campaign-register-icon-action" type="button" data-warmup-quick-edit-open data-quick-edit-url="{{ route('console.warmups.quick-edit', [$workspace->id, $draft->id]) }}" data-quick-edit-update-url="{{ route('console.warmups.quick-edit.update', [$workspace->id, $draft->id]) }}" title="Quick Edit (Header, Body, IPs, Delay, Send Type) without interrupting send" aria-label="Quick edit {{ $draft->name }}"><i class="fas fa-sliders-h" aria-hidden="true"></i></button>
+                                            <button class="campaign-register-icon-action" type="button" data-warmup-routes-open data-warmup-name="{{ $draft->name }}" data-warmup-routes="{{ json_encode($draft->warmup_routes_summary ?? ['route_option' => 'ip', 'domains' => [], 'ips' => []]) }}" title="View domains & IPs used" aria-label="View domains and IPs for {{ $draft->name }}"><i class="fas fa-network-wired" aria-hidden="true"></i></button>
                                             <a class="campaign-register-icon-action warmup-action-test" href="{{ route('console.warmups.edit', [$workspace->id, $draft->id]) }}" title="Open Warmup composer to test" aria-label="Test Warmup"><i class="fas fa-paper-plane" aria-hidden="true"></i></a>
                                         @endif
                                         @if ($draft->is_active && $sendRun && in_array($sendRun->state, ['planned', 'running'], true))
@@ -312,6 +314,89 @@
                     <input id="warmup-scheduled-at" class="form-control" type="datetime-local" name="scheduled_at" required>
                     <small>The time uses your AlphaLink server timezone. The run stays cancelable from My Warmups until it starts.</small>
                     <footer><button class="btn btn-alt-secondary" type="button" data-warmup-schedule-close>Cancel</button><button class="btn btn-primary" type="submit"><i class="fas fa-calendar-check mr-1" aria-hidden="true"></i>Schedule Warmup</button></footer>
+                </form>
+            </dialog>
+
+            <dialog id="warmup-routes-dialog" class="warmup-schedule-dialog warmup-quick-edit-dialog" aria-labelledby="warmup-routes-title">
+                <div class="p-3">
+                    <header class="d-flex align-items-center justify-content-between pb-2 mb-3 border-bottom">
+                        <div>
+                            <h2 id="warmup-routes-title" class="h5 mb-0">Domains &amp; IPs</h2>
+                            <p id="warmup-routes-subtitle" class="text-muted small mb-0"></p>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-alt-secondary" data-warmup-routes-close aria-label="Close domains and IPs dialog"><i class="fas fa-times" aria-hidden="true"></i></button>
+                    </header>
+                    <div class="mb-3">
+                        <div class="small font-weight-bold text-uppercase text-muted mb-1">Domains Used</div>
+                        <div id="warmup-routes-domains" class="d-flex flex-wrap" style="gap: 6px;"></div>
+                    </div>
+                    <div class="table-responsive" style="max-height: 300px;">
+                        <table class="table table-sm table-bordered mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Server</th>
+                                    <th>IP / Route</th>
+                                    <th>Domain</th>
+                                    <th>rDNS</th>
+                                </tr>
+                            </thead>
+                            <tbody id="warmup-routes-ips-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </dialog>
+
+            <dialog id="warmup-quick-edit-dialog" class="warmup-schedule-dialog warmup-quick-edit-dialog" aria-labelledby="warmup-quick-edit-title">
+                <form id="warmup-quick-edit-form">
+                    @csrf
+                    <header>
+                        <div>
+                            <h2 id="warmup-quick-edit-title">Quick Edit Warmup</h2>
+                            <p id="warmup-quick-edit-subtitle">Update header, body, IPs, delay, or send type without interrupting the active send.</p>
+                        </div>
+                        <button type="button" data-warmup-quick-edit-close aria-label="Close quick edit dialog"><i class="fas fa-times" aria-hidden="true"></i></button>
+                    </header>
+                    <div id="warmup-quick-edit-feedback" class="alert d-none mb-0 py-2 px-3 small" role="alert"></div>
+                    <div class="form-row">
+                        <div class="form-group col-md-4 mb-2">
+                            <label for="warmup-qe-send-type">Send Type</label>
+                            <select id="warmup-qe-send-type" name="send_type" class="form-control form-control-sm">
+                                @foreach (['delay' => 'DELAY', 'delayp' => 'DELAYP', 'delayps' => 'DELAYPS', 'hs' => 'HS', 'hsp' => 'HSP', 'hsps' => 'HSPS', 'pickup' => 'PICKUP', 'pickups' => 'PICKUPS'] as $st => $stLabel)
+                                    <option value="{{ $st }}">{{ $stLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-group col-md-4 mb-2">
+                            <label for="warmup-qe-sleep-email">Delay Email (ms)</label>
+                            <input id="warmup-qe-sleep-email" name="sleep_email" type="number" min="0" class="form-control form-control-sm">
+                        </div>
+                        <div class="form-group col-md-4 mb-2">
+                            <label for="warmup-qe-sleep-ip">Delay IP (ms)</label>
+                            <input id="warmup-qe-sleep-ip" name="sleep_ip" type="number" min="0" class="form-control form-control-sm">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group col-md-4 mb-2">
+                            <label for="warmup-qe-fraction-ip">Fraction IP</label>
+                            <input id="warmup-qe-fraction-ip" name="fraction_ip" type="number" min="1" class="form-control form-control-sm">
+                        </div>
+                        <div class="form-group col-md-8 mb-2">
+                            <label for="warmup-qe-ips">Selected IPs / Routes</label>
+                            <select id="warmup-qe-ips" name="ip_ids[]" class="form-control form-control-sm" multiple size="4"></select>
+                        </div>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="warmup-qe-header">Header</label>
+                        <textarea id="warmup-qe-header" name="header" rows="5" class="form-control form-control-sm font-mono" required></textarea>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="warmup-qe-body">Body (HTML)</label>
+                        <textarea id="warmup-qe-body" name="html_body" rows="6" class="form-control form-control-sm font-mono" required></textarea>
+                    </div>
+                    <footer>
+                        <button class="btn btn-alt-secondary" type="button" data-warmup-quick-edit-close>Cancel</button>
+                        <button id="warmup-qe-submit" class="btn btn-primary" type="submit"><i class="fas fa-save mr-1" aria-hidden="true"></i>Save Changes</button>
+                    </footer>
                 </form>
             </dialog>
 
@@ -496,6 +581,8 @@
         .warmup-archive-filter { display: inline-flex; align-items: center; gap: 6px; color: var(--co-muted); font-size: 10px; font-weight: 700; white-space: nowrap; }
         .warmup-archive-filter input { accent-color: var(--co-purple); }
         .warmup-schedule-dialog { width: min(440px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--co-border-strong); border-radius: 16px; color: var(--co-ink); background: var(--co-surface); box-shadow: 0 24px 80px rgba(22, 19, 48, .3); }
+        .warmup-quick-edit-dialog { width: min(760px, calc(100vw - 24px)); max-height: 90dvh; overflow-y: auto; }
+        .warmup-schedule-dialog [data-warmup-quick-edit-close] { border: 0; color: var(--co-muted); background: transparent; }
         .warmup-schedule-dialog::backdrop { background: rgba(17, 19, 35, .58); backdrop-filter: blur(2px); }
         .warmup-schedule-dialog form { display: grid; gap: 10px; padding: 18px; }
         .warmup-schedule-dialog header, .warmup-schedule-dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -645,6 +732,140 @@
                 });
             });
             renderSelection();
+
+            const routesDialog = document.getElementById('warmup-routes-dialog');
+            const routesSubtitle = document.getElementById('warmup-routes-subtitle');
+            const routesDomainsEl = document.getElementById('warmup-routes-domains');
+            const routesIpsBody = document.getElementById('warmup-routes-ips-body');
+            if (routesDialog && routesDomainsEl && routesIpsBody) {
+                const closeRoutes = () => { if (routesDialog.open) routesDialog.close(); };
+                document.querySelectorAll('[data-warmup-routes-close]').forEach((b) => b.addEventListener('click', closeRoutes));
+                routesDialog.addEventListener('click', (e) => { if (e.target === routesDialog) closeRoutes(); });
+                document.querySelectorAll('[data-warmup-routes-open]').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        let data = { route_option: 'ip', domains: [], ips: [] };
+                        try { data = JSON.parse(btn.dataset.warmupRoutes || '{}'); } catch {}
+                        if (routesSubtitle) routesSubtitle.textContent = `${btn.dataset.warmupName || 'Warmup'} · Mode: ${String(data.route_option || 'ip').toUpperCase()}`;
+                        routesDomainsEl.innerHTML = '';
+                        const domains = Array.isArray(data.domains) ? data.domains : [];
+                        if (domains.length === 0) {
+                            const empty = document.createElement('span');
+                            empty.className = 'text-muted small';
+                            empty.textContent = 'No domains assigned.';
+                            routesDomainsEl.appendChild(empty);
+                        } else {
+                            domains.forEach((d) => {
+                                const badge = document.createElement('span');
+                                badge.className = 'badge badge-primary';
+                                badge.textContent = String(d);
+                                routesDomainsEl.appendChild(badge);
+                            });
+                        }
+                        routesIpsBody.innerHTML = '';
+                        const ips = Array.isArray(data.ips) ? data.ips : [];
+                        if (ips.length === 0) {
+                            const tr = document.createElement('tr');
+                            const td = document.createElement('td');
+                            td.colSpan = 4;
+                            td.className = 'text-muted text-center small';
+                            td.textContent = 'No IPs or routes selected.';
+                            tr.appendChild(td);
+                            routesIpsBody.appendChild(tr);
+                        } else {
+                            ips.forEach((row) => {
+                                const tr = document.createElement('tr');
+                                [row.server || '—', row.ip || row.label || '—', row.domain || '—', row.rdns || '—'].forEach((val) => {
+                                    const td = document.createElement('td');
+                                    td.className = 'small';
+                                    td.textContent = String(val);
+                                    tr.appendChild(td);
+                                });
+                                routesIpsBody.appendChild(tr);
+                            });
+                        }
+                        routesDialog.showModal();
+                    });
+                });
+            }
+
+            const qeDialog = document.getElementById('warmup-quick-edit-dialog');
+            const qeForm = document.getElementById('warmup-quick-edit-form');
+            const qeFeedback = document.getElementById('warmup-quick-edit-feedback');
+            const qeSubtitle = document.getElementById('warmup-quick-edit-subtitle');
+            const qeIps = document.getElementById('warmup-qe-ips');
+            const qeSubmit = document.getElementById('warmup-qe-submit');
+            let qeUpdateUrl = '';
+            if (qeDialog && qeForm) {
+                const closeQe = () => { if (qeDialog.open) qeDialog.close(); };
+                document.querySelectorAll('[data-warmup-quick-edit-close]').forEach((b) => b.addEventListener('click', closeQe));
+                qeDialog.addEventListener('click', (e) => { if (e.target === qeDialog) closeQe(); });
+                const setQeFeedback = (msg, tone = 'info') => {
+                    if (!qeFeedback) return;
+                    qeFeedback.className = `alert alert-${tone} mb-0 py-2 px-3 small`;
+                    qeFeedback.textContent = msg;
+                    qeFeedback.classList.remove('d-none');
+                };
+                document.querySelectorAll('[data-warmup-quick-edit-open]').forEach((btn) => {
+                    btn.addEventListener('click', async () => {
+                        qeUpdateUrl = btn.dataset.quickEditUpdateUrl || '';
+                        qeFeedback?.classList.add('d-none');
+                        qeDialog.showModal();
+                        try {
+                            const res = await fetch(btn.dataset.quickEditUrl, {
+                                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                                credentials: 'same-origin',
+                            });
+                            const data = await res.json();
+                            if (!res.ok) throw new Error(data.message || 'Could not load warmup settings.');
+                            if (qeSubtitle) qeSubtitle.textContent = `${data.name || 'Warmup'} — edits apply without interrupting active sends.`;
+                            document.getElementById('warmup-qe-send-type').value = data.send_type || 'delay';
+                            document.getElementById('warmup-qe-sleep-email').value = String(data.sleep_email ?? 0);
+                            document.getElementById('warmup-qe-sleep-ip').value = String(data.sleep_ip ?? 0);
+                            document.getElementById('warmup-qe-fraction-ip').value = String(data.fraction_ip ?? 1);
+                            document.getElementById('warmup-qe-header').value = data.header || '';
+                            document.getElementById('warmup-qe-body').value = data.html_body || '';
+                            if (qeIps) {
+                                qeIps.innerHTML = '';
+                                const selected = new Set((data.ip_ids || []).map(String));
+                                (data.available_ips || []).forEach((item) => {
+                                    const opt = document.createElement('option');
+                                    opt.value = String(item.id);
+                                    opt.textContent = String(item.label);
+                                    opt.selected = selected.has(String(item.id));
+                                    qeIps.appendChild(opt);
+                                });
+                            }
+                        } catch (err) {
+                            setQeFeedback(err instanceof Error ? err.message : 'Failed to load warmup settings.', 'danger');
+                        }
+                    });
+                });
+                qeForm.addEventListener('submit', async (event) => {
+                    event.preventDefault();
+                    if (!qeUpdateUrl) return;
+                    if (qeSubmit) qeSubmit.disabled = true;
+                    try {
+                        const res = await fetch(qeUpdateUrl, {
+                            method: 'POST',
+                            body: new FormData(qeForm),
+                            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                            credentials: 'same-origin',
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                            const firstErr = Object.values(data.errors || {}).flat()[0];
+                            throw new Error(firstErr || data.message || 'Could not save warmup settings.');
+                        }
+                        setQeFeedback(data.message || 'Warmup updated without interrupting the send.', 'success');
+                        window.AlphaLinkToast?.show(data.message || 'Warmup updated without interrupting the send.', 'success');
+                        setTimeout(() => window.location.reload(), 650);
+                    } catch (err) {
+                        setQeFeedback(err instanceof Error ? err.message : 'Failed to save warmup settings.', 'danger');
+                    } finally {
+                        if (qeSubmit) qeSubmit.disabled = false;
+                    }
+                });
+            }
         });
     </script>
 @endpush

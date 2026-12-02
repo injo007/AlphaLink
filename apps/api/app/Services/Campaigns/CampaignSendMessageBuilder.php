@@ -332,15 +332,21 @@ class CampaignSendMessageBuilder
         if ($unsubscribeUrl !== '') {
             $body = $this->appendUnsubscribe($body, $unsubscribeUrl, $contentType !== null);
         }
-        $fromAddress = $this->headerEmail($header, 'from');
-        $envelopeFrom = trim($returnPath) === '' ? $fromAddress : $this->emailAddress($returnPath);
-        foreach (['From' => $fromAddress, 'Return-Path' => $envelopeFrom] as $label => $address) {
+        $hasFromHeader = preg_match('/^\s*from\s*:/im', $header) === 1;
+        $fromAddress = $hasFromHeader ? $this->headerEmail($header, 'from') : '';
+        $smtpCandidate = trim((string) ($choice['username'] ?? ''));
+        $fallbackEnvelopeFrom = filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false
+            ? $smtpCandidate
+            : ($domain !== '' ? 'bounce@'.$domain : 'noreply@alphalink.local');
+        $envelopeFrom = trim($returnPath) === '' ? ($hasFromHeader ? $fromAddress : $fallbackEnvelopeFrom) : $this->emailAddress($returnPath);
+        $fieldsToValidate = $hasFromHeader ? ['From' => $fromAddress, 'Return-Path' => $envelopeFrom] : ['Return-Path' => $envelopeFrom];
+        foreach ($fieldsToValidate as $label => $address) {
             if (filter_var($address, FILTER_VALIDATE_EMAIL) === false) {
                 throw ValidationException::withMessages([$label === 'From' ? 'header' : 'return_path' => "The campaign {$label} must resolve to a valid email address using its selected server and SMTP tags."]);
             }
         }
         if ($context['route'] === 'domain') {
-            foreach (['From' => $fromAddress, 'Return-Path' => $envelopeFrom] as $label => $address) {
+            foreach ($fieldsToValidate as $label => $address) {
                 $addressDomain = strtolower((string) substr($address, (int) strrpos($address, '@') + 1));
                 if ($addressDomain !== strtolower($domain)) {
                     throw ValidationException::withMessages([
@@ -472,9 +478,14 @@ class CampaignSendMessageBuilder
         }
 
         $header = preg_replace("/(\r?\n){2,}/", "\r\n", trim($header)) ?? trim($header);
-        $fromAddress = $this->headerEmail($header, 'from');
-        $envelopeFrom = trim($returnPath) === '' ? $fromAddress : $this->emailAddress($returnPath);
-        foreach (['From' => $fromAddress, 'Return-Path' => $envelopeFrom] as $label => $address) {
+        $hasFromHeader = preg_match('/^\s*from\s*:/im', $header) === 1;
+        $fromAddress = $hasFromHeader ? $this->headerEmail($header, 'from') : '';
+        $fallbackEnvelopeFrom = filter_var((string) ($account->email ?? ''), FILTER_VALIDATE_EMAIL) !== false
+            ? (string) $account->email
+            : ($domain !== '' ? 'bounce@'.$domain : 'noreply@alphalink.local');
+        $envelopeFrom = trim($returnPath) === '' ? ($hasFromHeader ? $fromAddress : $fallbackEnvelopeFrom) : $this->emailAddress($returnPath);
+        $fieldsToValidate = $hasFromHeader ? ['From' => $fromAddress, 'Return-Path' => $envelopeFrom] : ['Return-Path' => $envelopeFrom];
+        foreach ($fieldsToValidate as $label => $address) {
             if (filter_var($address, FILTER_VALIDATE_EMAIL) === false) {
                 throw ValidationException::withMessages([$label === 'From' ? 'header' : 'return_path' => "The campaign {$label} must resolve to a valid email address."]);
             }

@@ -293,7 +293,9 @@ class WorkspaceConsoleController extends Controller
             }
         }
 
-        $campaigns->getCollection()->transform(function (Campaign $campaign) use ($sendSetups, $ispNames, $offerNames, $serverNames, $servers, $pmtaAdminPort, $latestSendRuns, $latestSmtpErrors, $recipientSnapshotRevisionIds, $canOperateCampaigns, $snapshotSelections, $audienceListNames, $mixSnapshots): Campaign {
+        $routesSummaries = app(AlphaLinkCampaignSendCatalog::class)->summarizeRoutesForSetups($workspace, $sendSetups->all());
+
+        $campaigns->getCollection()->transform(function (Campaign $campaign) use ($sendSetups, $ispNames, $offerNames, $serverNames, $servers, $pmtaAdminPort, $latestSendRuns, $latestSmtpErrors, $recipientSnapshotRevisionIds, $canOperateCampaigns, $snapshotSelections, $audienceListNames, $mixSnapshots, $routesSummaries): Campaign {
             $setup = $sendSetups->get($campaign->getKey(), []);
             $offer = $offerNames->get($setup['offer_id'] ?? null);
             $parameters = $setup['parameters'] ?? [];
@@ -351,6 +353,7 @@ class WorkspaceConsoleController extends Controller
                 'sleep_ip' => $parameters['sleep_ip'] ?? null,
                 'seed_every' => $parameters['seed_every'] ?? null,
                 'send_type' => $setup['send_type'] ?? null,
+                'routes_summary' => $routesSummaries[(string) $campaign->getKey()] ?? ['route_option' => 'ip', 'domains' => [], 'ips' => []],
                 'configured' => $setup !== [],
             ]);
             $sendRun = $latestSendRuns->get((string) $campaign->getKey());
@@ -2072,15 +2075,21 @@ class WorkspaceConsoleController extends Controller
                 $renderedBody = $redirectUrlPolicy->forceSchemeForHost($renderedBody, $trackingDomain, 'https');
                 $renderedReturnPath = $redirectUrlPolicy->forceSchemeForHost($renderedReturnPath, $trackingDomain, 'https');
             }
-            $fromAddress = $this->campaignHeaderEmailAddress($renderedHeader, 'from');
+            $hasFromHeader = preg_match('/^\s*from\s*:/im', $renderedHeader) === 1;
+            $fromAddress = $hasFromHeader ? $this->campaignHeaderEmailAddress($renderedHeader, 'from') : '';
+            $smtpCandidate = trim((string) ($ipTags['smtp'] ?? ''));
+            $fallbackEnvelopeFrom = filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false
+                ? $smtpCandidate
+                : ($trackingDomain !== '' ? 'bounce@'.$trackingDomain : 'noreply@alphalink.local');
             $returnPathAddress = trim($renderedReturnPath) === ''
-                ? $fromAddress
+                ? ($hasFromHeader ? $fromAddress : $fallbackEnvelopeFrom)
                 : $this->campaignEmailAddress($renderedReturnPath);
 
             return [
                 'header' => $renderedHeader,
                 'body' => $renderedBody,
                 'return_path' => $renderedReturnPath,
+                'has_from_header' => $hasFromHeader,
                 'from_address' => $fromAddress,
                 'envelope_from' => $returnPathAddress,
             ];
@@ -2094,7 +2103,11 @@ class WorkspaceConsoleController extends Controller
             $routeChoice = $testCase['choice'];
             $preview = $testMessage($index, $recipient, $selectedServer, $routeChoice);
             $selectedTagValues = $routeTagData->get((string) $selectedServer->getKey().'|'.(string) ($routeChoice['id'] ?? ''), []);
-            foreach (['from_address' => 'Header', 'envelope_from' => 'Return-Path'] as $addressField => $fieldName) {
+            $fieldsToValidate = ['envelope_from' => 'Return-Path'];
+            if ($preview['has_from_header']) {
+                $fieldsToValidate = ['from_address' => 'Header', 'envelope_from' => 'Return-Path'];
+            }
+            foreach ($fieldsToValidate as $addressField => $fieldName) {
                 if (filter_var($preview[$addressField], FILTER_VALIDATE_EMAIL) === false) {
                     $errorKey = $addressField === 'from_address' ? 'header' : 'return_path';
                     $message = "The current {$fieldName} must resolve to a valid email address. Check its tags and the selected server/IP data.";
@@ -2120,7 +2133,10 @@ class WorkspaceConsoleController extends Controller
             }
             if ($data['send_setup']['route_option'] === 'domain') {
                 $selectedDomain = strtolower(trim((string) ($selectedTagValues['domain'] ?? '')));
-                foreach (['from_address' => 'header', 'envelope_from' => 'return_path'] as $addressField => $field) {
+                $domainFields = $preview['has_from_header']
+                    ? ['from_address' => 'header', 'envelope_from' => 'return_path']
+                    : ['envelope_from' => 'return_path'];
+                foreach ($domainFields as $addressField => $field) {
                     $addressDomain = strtolower((string) substr($preview[$addressField], (int) strrpos($preview[$addressField], '@') + 1));
                     if ($selectedDomain === '' || $addressDomain !== $selectedDomain) {
                         throw ValidationException::withMessages([$field => 'Campaign Test From and Return-Path must use the selected sending domain.']);

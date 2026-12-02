@@ -7,20 +7,27 @@ use App\Models\Workspace;
 use App\Models\WorkspaceCloudShellAccount;
 use App\Services\Campaigns\AlphaLinkCampaignTagRenderer;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use phpseclib3\Crypt\EC;
+use phpseclib3\Crypt\PublicKeyLoader;
 use phpseclib3\Net\SSH2;
 use RuntimeException;
 use Throwable;
 
 /**
- * Operator-initiated direct MX test sender through an authorized Google Cloud Shell session.
- * Never involves PowerMTA, never stores private keys on disk, and never auto-switches accounts.
+ * High-throughput direct MX sender through authorized Google Cloud Shell sessions.
+ * Uses cached ephemeral SSH credentials, persistent Cloud Shell runner scripts,
+ * cached MX/egress lookups, and concurrent batch delivery without involving PMTA.
  */
 class CloudShellDirectTestSender
 {
+    private const REMOTE_RUNNER_PATH = '~/.alphalink/cs_mx_sender_v2.py';
+    private const SSH_CACHE_TTL_SECONDS = 720;
+
     public function __construct(
         private readonly CloudShellAccountService $accountService,
         private readonly AlphaLinkCampaignTagRenderer $tagRenderer,
@@ -82,6 +89,7 @@ class CloudShellDirectTestSender
 
             /** @var SSH2 $ssh */
             $ssh = $session['ssh'];
+            $batch = [];
             $messageIndex = 0;
 
             try {
@@ -97,31 +105,35 @@ class CloudShellDirectTestSender
                             $account->email,
                             $messageIndex,
                         );
-                        $result = $this->dispatchViaCloudShellSsh(
-                            $ssh,
-                            $rendered['envelope_from'],
-                            $recipient,
-                            $rendered['raw_message'],
-                        );
+                        $batch[] = [
+                            'id' => (string) $messageIndex,
+                            'envelope_from' => $rendered['envelope_from'],
+                            'recipient' => $recipient,
+                            'raw_message' => $rendered['raw_message'],
+                        ];
+                    }
+                }
 
-                        $egressIp = $result['egress_ip'] ?? 'unknown';
-                        $mxHost = $result['mx_host'] ?? 'unknown';
-                        $smtpCode = $result['smtp_code'] ?? null;
-                        $smtpResp = trim((string) ($result['smtp_response'] ?? $result['error'] ?? ''));
+                $results = $this->dispatchBatchViaCloudShellSsh($ssh, $batch);
+                foreach ($batch as $item) {
+                    $result = $results[$item['id']] ?? ['ok' => false, 'error' => 'Missing runner result'];
+                    $egressIp = $result['egress_ip'] ?? 'unknown';
+                    $mxHost = $result['mx_host'] ?? 'unknown';
+                    $smtpCode = $result['smtp_code'] ?? null;
+                    $smtpResp = trim((string) ($result['smtp_response'] ?? $result['error'] ?? ''));
+                    $recipient = $item['recipient'];
 
-                        if (($result['ok'] ?? false) === true) {
-                            $accepted++;
-                            $tlsNote = ($result['tls'] ?? false) ? 'STARTTLS' : 'plain';
-                            $transcript[] = "OK {$account->email} (egress {$egressIp}) -> {$recipient} via {$mxHost} [{$tlsNote}]: {$smtpCode} {$smtpResp}";
-                        } else {
-                            $failures[] = "{$account->email} -> {$recipient}: {$smtpResp}";
-                            $transcript[] = "FAIL {$account->email} (egress {$egressIp}) -> {$recipient} via {$mxHost}: {$smtpCode} {$smtpResp}";
-                        }
+                    if (($result['ok'] ?? false) === true) {
+                        $accepted++;
+                        $tlsNote = ($result['tls'] ?? false) ? 'STARTTLS' : 'plain';
+                        $transcript[] = "OK {$account->email} (egress {$egressIp}) -> {$recipient} via {$mxHost} [{$tlsNote}]: {$smtpCode} {$smtpResp}";
+                    } else {
+                        $failures[] = "{$account->email} -> {$recipient}: {$smtpResp}";
+                        $transcript[] = "FAIL {$account->email} (egress {$egressIp}) -> {$recipient} via {$mxHost}: {$smtpCode} {$smtpResp}";
                     }
                 }
             } finally {
                 $ssh->disconnect();
-                $this->removePublicKey($session['access_token'], $session['public_key']);
             }
         }
 
@@ -148,9 +160,36 @@ class CloudShellDirectTestSender
         ];
     }
 
-    /** @return array{ssh: SSH2, ssh_host: string, ssh_port: int, ssh_username: string, access_token: string, public_key: string} */
+    /** @return array{ssh: SSH2, ssh_host: string, ssh_port: int, ssh_username: string, access_token: string, public_key: string, from_cache: bool} */
     public function openSshSession(WorkspaceCloudShellAccount $account): array
     {
+        $cacheKey = $this->sshCacheKey($account);
+        $cachedEncrypted = Cache::get($cacheKey);
+        if (is_string($cachedEncrypted) && $cachedEncrypted !== '') {
+            try {
+                $cached = json_decode(Crypt::decryptString($cachedEncrypted), true);
+                if (is_array($cached) && ! empty($cached['ssh_host']) && ! empty($cached['ssh_port']) && ! empty($cached['ssh_username']) && ! empty($cached['private_key'])) {
+                    $key = PublicKeyLoader::loadPrivateKey($cached['private_key']);
+                    $ssh = new SSH2((string) $cached['ssh_host'], (int) $cached['ssh_port'], 10);
+                    $ssh->setTimeout(60);
+                    if ($ssh->login((string) $cached['ssh_username'], $key)) {
+                        return [
+                            'ssh' => $ssh,
+                            'ssh_host' => (string) $cached['ssh_host'],
+                            'ssh_port' => (int) $cached['ssh_port'],
+                            'ssh_username' => (string) $cached['ssh_username'],
+                            'access_token' => '',
+                            'public_key' => (string) ($cached['public_key'] ?? ''),
+                            'from_cache' => true,
+                        ];
+                    }
+                }
+            } catch (Throwable) {
+                // Cached session expired or container rotated; fall through to fresh bootstrap.
+            }
+            Cache::forget($cacheKey);
+        }
+
         $accessToken = $this->accountService->refreshIfNeeded($account);
         $env = $this->ensureEnvironmentRunning($accessToken);
 
@@ -172,13 +211,24 @@ class CloudShellDirectTestSender
         $publicKey = implode(' ', array_slice($keyParts, 0, 2));
         $this->addPublicKey($accessToken, $publicKey);
 
-        $ssh = new SSH2($sshHost, $sshPort, 15);
-        $ssh->setTimeout(30);
+        $ssh = new SSH2($sshHost, $sshPort, 12);
+        $ssh->setTimeout(60);
         if (! $ssh->login($sshUsername, $ec)) {
             $this->removePublicKey($accessToken, $publicKey);
 
             throw new RuntimeException("SSH authentication to Cloud Shell ({$sshUsername}@{$sshHost}:{$sshPort}) failed.");
         }
+
+        $this->ensureRemoteRunnerInstalled($ssh);
+
+        $cachePayload = json_encode([
+            'ssh_host' => $sshHost,
+            'ssh_port' => $sshPort,
+            'ssh_username' => $sshUsername,
+            'private_key' => $ec->toString('PKCS8'),
+            'public_key' => $publicKey,
+        ], JSON_THROW_ON_ERROR);
+        Cache::put($cacheKey, Crypt::encryptString($cachePayload), self::SSH_CACHE_TTL_SECONDS);
 
         return [
             'ssh' => $ssh,
@@ -187,7 +237,28 @@ class CloudShellDirectTestSender
             'ssh_username' => $sshUsername,
             'access_token' => $accessToken,
             'public_key' => $publicKey,
+            'from_cache' => false,
         ];
+    }
+
+    public function forgetCachedSession(WorkspaceCloudShellAccount $account): void
+    {
+        Cache::forget($this->sshCacheKey($account));
+    }
+
+    public function removePublicKey(string $accessToken, string $publicKey): void
+    {
+        if ($accessToken === '' || $publicKey === '') {
+            return;
+        }
+        try {
+            $endpoint = (string) config('cloud-shell.environment_endpoint').':removePublicKey';
+            Http::acceptJson()->withToken($accessToken)->timeout(10)->post($endpoint, [
+                'key' => $publicKey,
+            ]);
+        } catch (Throwable) {
+            // Best-effort cleanup.
+        }
     }
 
     /** @return array<string, mixed> */
@@ -241,18 +312,6 @@ class CloudShellDirectTestSender
         $operationName = (string) ($response->json('name') ?? '');
         if ($operationName !== '' && $response->json('done') !== true) {
             $this->pollOperation($accessToken, $operationName, 10);
-        }
-    }
-
-    public function removePublicKey(string $accessToken, string $publicKey): void
-    {
-        try {
-            $endpoint = (string) config('cloud-shell.environment_endpoint').':removePublicKey';
-            Http::acceptJson()->withToken($accessToken)->timeout(10)->post($endpoint, [
-                'key' => $publicKey,
-            ]);
-        } catch (Throwable) {
-            // Best-effort cleanup of ephemeral session key.
         }
     }
 
@@ -342,121 +401,187 @@ class CloudShellDirectTestSender
     /** @return array<string, mixed> */
     public function dispatchViaCloudShellSsh(SSH2 $ssh, string $envelopeFrom, string $recipient, string $rawMessage): array
     {
-        $payload = json_encode([
+        $results = $this->dispatchBatchViaCloudShellSsh($ssh, [[
+            'id' => '1',
             'envelope_from' => $envelopeFrom,
             'recipient' => $recipient,
             'raw_message' => $rawMessage,
-        ], JSON_THROW_ON_ERROR);
-        $payloadB64 = base64_encode($payload);
+        ]]);
 
-        $pythonScript = <<<'PY'
-import base64, json, os, smtplib, ssl, subprocess, sys, urllib.request
+        return $results['1'] ?? ['ok' => false, 'error' => 'Cloud Shell runner returned no result.'];
+    }
 
-payload = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
-env_from = payload['envelope_from']
-rcpt = payload['recipient']
-raw_msg = payload['raw_message']
-domain = rcpt.split('@', 1)[1]
+    /**
+     * Concurrent batch dispatch inside Cloud Shell via persistent runner script.
+     *
+     * @param  list<array{id: string, envelope_from: string, recipient: string, raw_message: string}>  $messages
+     * @return array<string, array<string, mixed>>
+     */
+    public function dispatchBatchViaCloudShellSsh(SSH2 $ssh, array $messages): array
+    {
+        if ($messages === []) {
+            return [];
+        }
 
-egress_ip = 'unknown'
-try:
-    with urllib.request.urlopen('https://api.ipify.org', timeout=3) as r:
-        egress_ip = r.read().decode('utf-8').strip()
-except Exception:
-    pass
+        $payloadB64 = base64_encode(json_encode($messages, JSON_THROW_ON_ERROR));
+        $runnerPath = self::REMOTE_RUNNER_PATH;
+        $runnerMissingMarker = '__ALPHALINK_CS_RUNNER_MISSING__';
 
-mx_hosts = []
-try:
-    out = subprocess.check_output(['dig', '+short', 'MX', domain], text=True, timeout=5)
-    records = []
-    for line in out.splitlines():
-        parts = line.strip().split()
-        if len(parts) >= 2 and parts[0].isdigit():
-            records.append((int(parts[0]), parts[1].rstrip('.')))
-    records.sort(key=lambda x: x[0])
-    mx_hosts = [h for _, h in records]
-except Exception:
-    pass
-if not mx_hosts:
-    mx_hosts = [domain]
-
-last_err = ''
-for mx in mx_hosts[:3]:
-    try:
-        with smtplib.SMTP(mx, 25, timeout=15) as server:
-            code, resp = server.ehlo('cloudshell.local')
-            tls_used = False
-            if server.has_extn('starttls'):
-                ctx = ssl.create_default_context()
-                try:
-                    server.starttls(context=ctx)
-                    server.ehlo('cloudshell.local')
-                    tls_used = True
-                except ssl.SSLError:
-                    unverified = ssl._create_unverified_context()
-                    server.starttls(context=unverified)
-                    server.ehlo('cloudshell.local')
-                    tls_used = True
-            server.sendmail(env_from, [rcpt], raw_msg.encode('utf-8'))
-            print(json.dumps({
-                'ok': True,
-                'mx_host': mx,
-                'egress_ip': egress_ip,
-                'tls': tls_used,
-                'smtp_code': 250,
-                'smtp_response': '2.0.0 Accepted by MX',
-            }))
-            sys.exit(0)
-    except smtplib.SMTPResponseException as e:
-        print(json.dumps({
-            'ok': False,
-            'mx_host': mx,
-            'egress_ip': egress_ip,
-            'tls': False,
-            'smtp_code': e.smtp_code,
-            'smtp_response': e.smtp_error.decode('utf-8', 'ignore') if isinstance(e.smtp_error, bytes) else str(e.smtp_error),
-        }))
-        sys.exit(0)
-    except Exception as e:
-        last_err = f'{type(e).__name__}: {e}'
-
-print(json.dumps({
-    'ok': False,
-    'mx_host': mx_hosts[0] if mx_hosts else domain,
-    'egress_ip': egress_ip,
-    'tls': False,
-    'smtp_code': None,
-    'error': last_err or 'All MX connection attempts failed',
-}))
-PY;
-
-        $scriptB64 = base64_encode($pythonScript);
-        $cmd = sprintf(
-            'python3 -c %s %s',
-            escapeshellarg('import base64,sys; exec(base64.b64decode(sys.argv[1]).decode())'),
-            escapeshellarg($scriptB64).' '.escapeshellarg($payloadB64)
-        );
-        // Wait: python3 -c "..." scriptB64 payloadB64 -> sys.argv[1] is scriptB64, sys.argv[2] is payloadB64!
-        // Let's pass payloadB64 via sys.argv[2] in the wrapper:
-        $cmd = sprintf(
-            'python3 -c %s %s %s',
-            escapeshellarg('import base64,sys; s=base64.b64decode(sys.argv[1]).decode(); sys.argv=[sys.argv[0], sys.argv[2]]; exec(s)'),
-            escapeshellarg($scriptB64),
-            escapeshellarg($payloadB64)
-        );
-
+        $cmd = "if [ -f {$runnerPath} ]; then printf '%s' ".escapeshellarg($payloadB64)." | python3 {$runnerPath}; else echo {$runnerMissingMarker}; fi";
         $rawOutput = trim((string) $ssh->exec($cmd));
+
+        if (str_contains($rawOutput, $runnerMissingMarker)) {
+            $this->ensureRemoteRunnerInstalled($ssh);
+            $rawOutput = trim((string) $ssh->exec("printf '%s' ".escapeshellarg($payloadB64)." | python3 {$runnerPath}"));
+        }
+
         $lines = array_values(array_filter(array_map('trim', explode("\n", $rawOutput))));
         $lastLine = $lines !== [] ? $lines[count($lines) - 1] : '';
         $decoded = json_decode($lastLine, true);
+
         if (! is_array($decoded)) {
-            return [
-                'ok' => false,
-                'error' => $rawOutput !== '' ? $rawOutput : 'Cloud Shell runner returned no JSON response.',
-            ];
+            $err = $rawOutput !== '' ? $rawOutput : 'Cloud Shell runner returned no JSON response.';
+            $fallback = [];
+            foreach ($messages as $m) {
+                $fallback[$m['id']] = ['ok' => false, 'error' => $err];
+            }
+
+            return $fallback;
         }
 
-        return $decoded;
+        $byId = [];
+        foreach ($decoded as $row) {
+            if (is_array($row) && isset($row['id'])) {
+                $byId[(string) $row['id']] = $row;
+            }
+        }
+
+        return $byId;
+    }
+
+    protected function ensureRemoteRunnerInstalled(SSH2 $ssh): void
+    {
+        $runnerScript = <<<'PY'
+import base64, concurrent.futures, json, os, smtplib, ssl, subprocess, sys, threading, time, urllib.request
+
+IP_CACHE = '/tmp/.alphalink_cs_ip'
+def get_egress_ip():
+    try:
+        if os.path.exists(IP_CACHE) and (time.time() - os.path.getmtime(IP_CACHE)) < 600:
+            val = open(IP_CACHE).read().strip()
+            if val:
+                return val
+    except Exception:
+        pass
+    try:
+        with urllib.request.urlopen('https://api.ipify.org', timeout=2) as r:
+            ip = r.read().decode('utf-8').strip()
+            if ip:
+                open(IP_CACHE, 'w').write(ip)
+                return ip
+    except Exception:
+        pass
+    return 'unknown'
+
+mx_cache = {}
+mx_lock = threading.Lock()
+
+def resolve_mx(domain):
+    with mx_lock:
+        if domain in mx_cache:
+            return mx_cache[domain]
+    mx_hosts = []
+    try:
+        out = subprocess.check_output(['dig', '+short', 'MX', domain], text=True, timeout=4)
+        records = []
+        for line in out.splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[0].isdigit():
+                records.append((int(parts[0]), parts[1].rstrip('.')))
+        records.sort(key=lambda x: x[0])
+        mx_hosts = [h for _, h in records]
+    except Exception:
+        pass
+    if not mx_hosts:
+        mx_hosts = [domain]
+    with mx_lock:
+        mx_cache[domain] = mx_hosts
+    return mx_hosts
+
+egress_ip = get_egress_ip()
+
+def send_one(item):
+    mid = str(item['id'])
+    env_from = item['envelope_from']
+    rcpt = item['recipient']
+    raw_msg = item['raw_message']
+    domain = rcpt.split('@', 1)[1]
+    mx_hosts = resolve_mx(domain)
+    last_err = ''
+    for mx in mx_hosts[:3]:
+        try:
+            with smtplib.SMTP(mx, 25, timeout=12) as server:
+                server.ehlo('cloudshell.local')
+                tls_used = False
+                if server.has_extn('starttls'):
+                    ctx = ssl.create_default_context()
+                    try:
+                        server.starttls(context=ctx)
+                        server.ehlo('cloudshell.local')
+                        tls_used = True
+                    except ssl.SSLError:
+                        unverified = ssl._create_unverified_context()
+                        server.starttls(context=unverified)
+                        server.ehlo('cloudshell.local')
+                        tls_used = True
+                server.sendmail(env_from, [rcpt], raw_msg.encode('utf-8'))
+                return {
+                    'id': mid,
+                    'ok': True,
+                    'mx_host': mx,
+                    'egress_ip': egress_ip,
+                    'tls': tls_used,
+                    'smtp_code': 250,
+                    'smtp_response': '2.0.0 Accepted by MX',
+                }
+        except smtplib.SMTPResponseException as e:
+            return {
+                'id': mid,
+                'ok': False,
+                'mx_host': mx,
+                'egress_ip': egress_ip,
+                'tls': False,
+                'smtp_code': e.smtp_code,
+                'smtp_response': e.smtp_error.decode('utf-8', 'ignore') if isinstance(e.smtp_error, bytes) else str(e.smtp_error),
+            }
+        except Exception as e:
+            last_err = f'{type(e).__name__}: {e}'
+    return {
+        'id': mid,
+        'ok': False,
+        'mx_host': mx_hosts[0] if mx_hosts else domain,
+        'egress_ip': egress_ip,
+        'tls': False,
+        'smtp_code': None,
+        'error': last_err or 'All MX connection attempts failed',
+    }
+
+raw_in = sys.stdin.read().strip()
+items = json.loads(base64.b64decode(raw_in).decode('utf-8'))
+workers = min(10, max(1, len(items)))
+with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+    results = list(pool.map(send_one, items))
+print(json.dumps(results))
+PY;
+
+        $b64 = base64_encode($runnerScript);
+        $runnerPath = self::REMOTE_RUNNER_PATH;
+        $ssh->exec("mkdir -p ~/.alphalink && printf '%s' ".escapeshellarg($b64)." | base64 -d > {$runnerPath}");
+    }
+
+    private function sshCacheKey(WorkspaceCloudShellAccount $account): string
+    {
+        return 'cs_ssh_session:'.$account->getKey();
     }
 
     private function extractHeaderEmailAddress(string $header, string $name): string

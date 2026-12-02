@@ -120,7 +120,20 @@ class ProcessCampaignSendRun implements ShouldQueue
             $transportByServer = [];
             $cloudShellSessions = [];
             $claims = $batch->recipientClaims()->where('state', 'claimed')->orderBy('position')->get();
-            foreach ($claims as $claim) {
+            if ($context['route'] === 'cloud_shell') {
+                $this->processCloudShellBatch(
+                    $run,
+                    $batch,
+                    $claims,
+                    $context,
+                    $messageBuilder,
+                    $attemptLifecycle,
+                    $cloudShellSender,
+                    $workerId,
+                    $leaseToken,
+                );
+            } else {
+                foreach ($claims as $claim) {
                 $run->refresh();
                 if ($run->state !== 'running') {
                     break;
@@ -256,19 +269,13 @@ class ProcessCampaignSendRun implements ShouldQueue
                     }
                 }
             }
+            }
 
             foreach ($transportByServer as $transport) {
                 try {
                     $transport->stop();
                 } catch (Throwable) {
                 }
-            }
-            foreach ($cloudShellSessions as $session) {
-                try {
-                    $session['ssh']->disconnect();
-                } catch (Throwable) {
-                }
-                $cloudShellSender->removePublicKey($session['access_token'], $session['public_key']);
             }
 
             $run->refresh();
@@ -410,5 +417,181 @@ class ProcessCampaignSendRun implements ShouldQueue
             $locked->completed_at = now();
             $locked->save();
         });
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, \App\Models\CampaignRecipientClaim>  $claims
+     * @param  array<string, mixed>  $context
+     */
+    private function processCloudShellBatch(
+        CampaignSendRun $run,
+        CampaignSendBatch $batch,
+        $claims,
+        array $context,
+        CampaignSendMessageBuilder $messageBuilder,
+        CampaignDeliveryAttemptLifecycle $attemptLifecycle,
+        CloudShellDirectTestSender $cloudShellSender,
+        string $workerId,
+        string $leaseToken,
+    ): void {
+        $sessions = [];
+        $buffers = [];
+
+        $flush = function (string $accountId) use (&$sessions, &$buffers, $run, $attemptLifecycle, $cloudShellSender, $workerId, $leaseToken): void {
+            $entries = $buffers[$accountId] ?? [];
+            if ($entries === []) {
+                return;
+            }
+            unset($buffers[$accountId]);
+
+            $payloads = array_map(static fn (array $e): array => [
+                'id' => $e['id'],
+                'envelope_from' => $e['envelope_from'],
+                'recipient' => $e['recipient'],
+                'raw_message' => $e['raw_message'],
+            ], $entries);
+
+            $results = [];
+            try {
+                if (! isset($sessions[$accountId])) {
+                    $sessions[$accountId] = $cloudShellSender->openSshSession($entries[0]['account']);
+                }
+                $results = $cloudShellSender->dispatchBatchViaCloudShellSsh($sessions[$accountId]['ssh'], $payloads);
+            } catch (Throwable $exception) {
+                if (! empty($sessions[$accountId]['from_cache'])) {
+                    $cloudShellSender->forgetCachedSession($entries[0]['account']);
+                    unset($sessions[$accountId]);
+                    try {
+                        $sessions[$accountId] = $cloudShellSender->openSshSession($entries[0]['account']);
+                        $results = $cloudShellSender->dispatchBatchViaCloudShellSsh($sessions[$accountId]['ssh'], $payloads);
+                    } catch (Throwable $retryException) {
+                        foreach ($entries as $entry) {
+                            $results[$entry['id']] = ['ok' => false, 'error' => $retryException->getMessage()];
+                        }
+                    }
+                } else {
+                    foreach ($entries as $entry) {
+                        $results[$entry['id']] = ['ok' => false, 'error' => $exception->getMessage()];
+                    }
+                }
+            }
+
+            foreach ($entries as $entry) {
+                $csResult = $results[$entry['id']] ?? ['ok' => false, 'error' => 'Missing runner result'];
+                $smtpCode = $csResult['smtp_code'] ?? null;
+                $smtpResp = trim((string) ($csResult['smtp_response'] ?? $csResult['error'] ?? ''));
+                $egressIp = $csResult['egress_ip'] ?? 'unknown';
+                $mxHost = $csResult['mx_host'] ?? 'unknown';
+                $response = "Cloud Shell ({$egressIp}) -> {$mxHost}: {$smtpCode} {$smtpResp}";
+                $errorCode = null;
+                if (($csResult['ok'] ?? false) === true) {
+                    $outcome = 'accepted';
+                    $transportCode = (string) ($smtpCode ?? '250');
+                } elseif (is_int($smtpCode) && $smtpCode >= 500 && $smtpCode < 600) {
+                    $outcome = 'rejected';
+                    $transportCode = (string) $smtpCode;
+                    $errorCode = 'SMTP_'.$smtpCode;
+                } else {
+                    $outcome = 'uncertain';
+                    $transportCode = $smtpCode !== null ? (string) $smtpCode : null;
+                    $errorCode = 'CLOUD_SHELL_DELIVERY_UNCERTAIN';
+                }
+
+                $attemptLifecycle->recordOutcome(
+                    (string) $run->getKey(),
+                    $entry['attempt_id'],
+                    $workerId,
+                    $leaseToken,
+                    $outcome,
+                    $transportCode,
+                    $run->getKey().':'.$entry['item_id'],
+                    $response,
+                    $errorCode,
+                );
+            }
+            $this->updateCampaignProgress($run);
+        };
+
+        try {
+            foreach ($claims as $claim) {
+                $run->refresh();
+                if ($run->state !== 'running') {
+                    break;
+                }
+
+                $item = CampaignRecipientSnapshotItem::query()
+                    ->where('workspace_id', $run->workspace_id)
+                    ->where('snapshot_id', $run->recipient_snapshot_id)
+                    ->whereKey($claim->snapshot_item_id)
+                    ->with('address')
+                    ->firstOrFail();
+                $recipient = (string) ($item->address?->email ?? '');
+
+                try {
+                    $attempt = $attemptLifecycle->start(
+                        (string) $run->getKey(),
+                        (string) $batch->getKey(),
+                        (string) $item->getKey(),
+                        $workerId,
+                        $leaseToken,
+                        (string) Str::uuid(),
+                    );
+                } catch (ValidationException $exception) {
+                    if ($run->fresh()->state === 'stopped') {
+                        break;
+                    }
+                    throw $exception;
+                }
+
+                try {
+                    if (filter_var($recipient, FILTER_VALIDATE_EMAIL) === false) {
+                        throw new \UnexpectedValueException('The immutable recipient snapshot address is invalid.');
+                    }
+                    $message = $messageBuilder->build($context, $item, $recipient);
+                    $account = $message['cloud_shell_account'];
+                    $accountId = (string) $account->getKey();
+                    $normalizedHeader = preg_replace("/\r?\n/", "\r\n", $message['header']) ?? $message['header'];
+                    $normalizedBody = preg_replace("/\r?\n/", "\r\n", $message['body']) ?? $message['body'];
+
+                    $buffers[$accountId][] = [
+                        'id' => (string) $attempt->getKey(),
+                        'attempt_id' => (string) $attempt->getKey(),
+                        'item_id' => (string) $item->getKey(),
+                        'account' => $account,
+                        'envelope_from' => $message['envelope_from'],
+                        'recipient' => $recipient,
+                        'raw_message' => $normalizedHeader."\r\n\r\n".$normalizedBody,
+                    ];
+
+                    if (count($buffers[$accountId]) >= 20) {
+                        $flush($accountId);
+                    }
+                } catch (Throwable $exception) {
+                    $attemptLifecycle->recordOutcome(
+                        (string) $run->getKey(),
+                        (string) $attempt->getKey(),
+                        $workerId,
+                        $leaseToken,
+                        'rejected',
+                        null,
+                        $run->getKey().':'.$item->getKey(),
+                        $exception->getMessage(),
+                        'MESSAGE_VALIDATION',
+                    );
+                    $this->updateCampaignProgress($run);
+                }
+            }
+
+            foreach (array_keys($buffers) as $accountId) {
+                $flush($accountId);
+            }
+        } finally {
+            foreach ($sessions as $session) {
+                try {
+                    $session['ssh']->disconnect();
+                } catch (Throwable) {
+                }
+            }
+        }
     }
 }

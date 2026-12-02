@@ -1172,10 +1172,10 @@ class AlphaLinkCampaignSendCatalog
         $mtasById = $numericIds === []
             ? collect()
             : ManagedServerMta::query()
-                ->with(['server:id,name,ip_address', 'serverIp.domain:id,name'])
+                ->with(['server:id,name,ip_address', 'serverIp.domain:id,name', 'virtualMta:id,domain'])
                 ->where('workspace_id', $workspace->getKey())
                 ->whereIn('id', $numericIds)
-                ->get(['id', 'managed_server_id', 'managed_server_ip_id', 'type', 'name', 'username', 'domain', 'ip'])
+                ->get(['id', 'managed_server_id', 'managed_server_ip_id', 'pmta_virtual_mta_id', 'mta_type', 'name', 'username', 'ip', 'dns'])
                 ->keyBy('id');
 
         $csById = $cloudShellIds === []
@@ -1231,7 +1231,7 @@ class AlphaLinkCampaignSendCatalog
                         ];
                     }
                 } elseif (in_array($routeOption, ['vmta', 'smtp'], true) && ctype_digit($id) && ($mta = $mtasById->get((int) $id))) {
-                    $domain = trim((string) ($mta->domain ?: ($mta->serverIp?->domain?->name ?? $mta->serverIp?->dns ?? '')));
+                    $domain = trim((string) ($mta->virtualMta?->domain ?: ($mta->serverIp?->domain?->name ?? $mta->dns ?? $mta->serverIp?->dns ?? '')));
                     if ($domain !== '') {
                         $domains[] = $domain;
                     }
@@ -1239,7 +1239,7 @@ class AlphaLinkCampaignSendCatalog
                         'server' => (string) ($mta->server?->name ?? 'Server'),
                         'ip' => (string) ($mta->ip ?: ($mta->serverIp?->ip ?? '')),
                         'domain' => $domain,
-                        'rdns' => (string) ($mta->serverIp?->dns ?? ''),
+                        'rdns' => (string) ($mta->dns ?: ($mta->serverIp?->dns ?? '')),
                         'label' => (string) ($mta->username ?: $mta->name),
                     ];
                 } elseif (ctype_digit($id) && ($ip = $ipsById->get((int) $id))) {

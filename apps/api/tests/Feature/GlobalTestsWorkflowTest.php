@@ -162,6 +162,7 @@ class GlobalTestsWorkflowTest extends TestCase
             'user_id' => $owner->getKey(),
             'email' => 'authorized@example.test',
             'environment_state' => 'running',
+            'managed_server_id' => $server = $this->server($workspace, $owner, '203.0.113.40')->getKey(),
         ]);
         WorkspaceCloudShellAccount::factory()->create([
             'workspace_id' => $workspace->getKey(),
@@ -188,6 +189,7 @@ class GlobalTestsWorkflowTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'cloud_shell_accounts')
             ->assertJsonPath('cloud_shell_accounts.0.id', $authorizedAccount->getKey())
+            ->assertJsonPath('cloud_shell_accounts.0.server_id', $server)
             ->assertJsonPath('cloud_shell_accounts.0.email', 'authorized@example.test')
             ->assertJsonPath('cloud_shell_accounts.0.authorization_status', 'authorized')
             ->assertJsonPath('cloud_shell_accounts.0.environment_state', 'running')
@@ -198,6 +200,59 @@ class GlobalTestsWorkflowTest extends TestCase
             ->assertDontSee('another-user@example.test')
             ->assertDontSee('another-workspace@example.test')
             ->assertDontSee('reauthorization@example.test');
+    }
+
+    public function test_cloud_shell_server_assignment_is_workspace_scoped_and_does_not_provision_a_route(): void
+    {
+        $owner = $this->owner();
+        $workspace = $this->workspace($owner, 'owner');
+        $otherWorkspace = $this->workspace($owner, 'owner');
+        $server = $this->server($workspace, $owner, '203.0.113.40');
+        $foreignServer = $this->server($otherWorkspace, $owner, '203.0.113.50');
+        $account = WorkspaceCloudShellAccount::factory()->create([
+            'workspace_id' => $workspace->getKey(),
+            'user_id' => $owner->getKey(),
+        ]);
+        $assignment = route('console.global-tests.cloud-shell-accounts.server', [$workspace->getKey(), $account->getKey()]);
+
+        $this->actingAs($owner)->get(route('console.global-tests.cloud-shell-accounts.index', $workspace->getKey()))
+            ->assertOk()->assertSee('SAVE ASSOCIATION')->assertSee($server->name);
+        $this->put($assignment, ['managed_server_id' => $foreignServer->getKey()])
+            ->assertSessionHas('error');
+        $this->assertNull($account->fresh()->managed_server_id);
+
+        $this->put($assignment, ['managed_server_id' => $server->getKey()])
+            ->assertSessionHas('status', 'PMTA server association saved. This does not configure a PMTA handoff or enable Cloud Shell delivery.');
+        $this->assertSame($server->getKey(), $account->fresh()->managed_server_id);
+        $this->getJson(route('console.global-tests.catalog', [$workspace->getKey(), 'option' => 'cloud_shell', 'servers' => [$server->getKey()]]))
+            ->assertJsonPath('cloud_shell_accounts.0.server_id', $server->getKey());
+        $this->getJson(route('console.global-tests.catalog', [$workspace->getKey(), 'option' => 'cloud_shell', 'servers' => [$foreignServer->getKey()]]))
+            ->assertJsonCount(0, 'cloud_shell_accounts');
+        $this->assertDatabaseCount('workspace_global_test_logs', 0);
+
+        $this->put($assignment, ['managed_server_id' => ''])->assertSessionHas('status');
+        $this->assertNull($account->fresh()->managed_server_id);
+        $this->getJson(route('console.global-tests.catalog', [$workspace->getKey(), 'option' => 'cloud_shell']))
+            ->assertJsonCount(0, 'cloud_shell_accounts');
+        $this->assertDatabaseCount('workspace_cloud_shell_account_events', 2);
+    }
+
+    public function test_viewer_cannot_assign_a_cloud_shell_account_to_a_pmta_server(): void
+    {
+        $owner = $this->owner();
+        $workspace = $this->workspace($owner, 'owner');
+        $viewer = User::factory()->create(['access_role' => User::ACCESS_ROLE_VIEWER]);
+        $workspace->users()->attach($viewer->getKey(), ['role' => 'viewer']);
+        $server = $this->server($workspace, $owner, '203.0.113.40');
+        $account = WorkspaceCloudShellAccount::factory()->create([
+            'workspace_id' => $workspace->getKey(),
+            'user_id' => $viewer->getKey(),
+        ]);
+
+        $this->actingAs($viewer)->put(route('console.global-tests.cloud-shell-accounts.server', [$workspace->getKey(), $account->getKey()]), [
+            'managed_server_id' => $server->getKey(),
+        ])->assertForbidden();
+        $this->assertNull($account->fresh()->managed_server_id);
     }
 
     public function test_sender_output_is_saved_with_the_reference_payload_and_returned_without_page_reload(): void

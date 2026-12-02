@@ -409,8 +409,10 @@ class AlphaLinkCampaignSendCatalog
                 ->where('workspace_id', $workspace->getKey())
                 ->where('user_id', $user->getKey())
                 ->where('authorization_status', 'authorized')
+                ->whereIn('managed_server_id', $servers->pluck('id'))
+                ->when($selectedServerIds !== [], fn (Builder $query) => $query->whereIn('managed_server_id', $selectedServerIds))
                 ->orderBy('email')
-                ->get(['id', 'email', 'authorization_status', 'environment_state', 'environment_observed_at']);
+                ->get(['id', 'email', 'managed_server_id', 'authorization_status', 'environment_state', 'environment_observed_at']);
         }
 
         $settings = $workspace->infrastructureSettings;
@@ -543,6 +545,7 @@ class AlphaLinkCampaignSendCatalog
             ])->values(),
             'cloud_shell_accounts' => $cloudShellAccounts->map(fn (WorkspaceCloudShellAccount $account): array => [
                 'id' => $account->getKey(),
+                'server_id' => $account->managed_server_id,
                 'email' => $account->email,
                 'authorization_status' => $account->authorization_status,
                 'environment_state' => $account->environment_state,

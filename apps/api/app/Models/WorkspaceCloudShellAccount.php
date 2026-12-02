@@ -17,7 +17,7 @@ class WorkspaceCloudShellAccount extends Model
     protected $fillable = [
         'workspace_id', 'user_id', 'google_subject', 'email', 'access_token', 'refresh_token',
         'token_expires_at', 'authorization_status', 'environment_state', 'environment_observed_at',
-        'last_error_code',
+        'last_error_code', 'managed_server_id',
     ];
 
     protected $hidden = ['google_subject', 'access_token', 'refresh_token'];
@@ -40,6 +40,11 @@ class WorkspaceCloudShellAccount extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function managedServer(): BelongsTo
+    {
+        return $this->belongsTo(ManagedServer::class);
     }
 
     public function events(): HasMany

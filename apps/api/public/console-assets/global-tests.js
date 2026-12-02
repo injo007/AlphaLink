@@ -866,7 +866,7 @@
                     email: account.email,
                     name: account.email,
                     environment_state: account.environment_state,
-                    server_id: '',
+                    server_id: account.server_id || '',
                     ip: '',
                     dns: '',
                 }))

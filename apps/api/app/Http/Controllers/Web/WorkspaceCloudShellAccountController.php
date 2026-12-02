@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Models\ManagedServer;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCloudShellAccount;
@@ -28,17 +29,57 @@ class WorkspaceCloudShellAccountController extends Controller
         $accounts = WorkspaceCloudShellAccount::query()
             ->where('workspace_id', $workspace->getKey())
             ->where('user_id', $request->user()->getKey())
-            ->with(['events' => fn ($query) => $query->latest('created_at')->limit(10)])
+            ->with(['events' => fn ($query) => $query->latest('created_at')->limit(10), 'managedServer:id,name,ip_address'])
             ->orderBy('email')
             ->get();
+        $servers = $workspace->managedServers()
+            ->where('is_active', true)
+            ->where('is_installed', true)
+            ->when((string) $workspace->pivot->role === 'operator', fn ($query) => $query->whereHas(
+                'allowedUsers', fn ($users) => $users->whereKey($request->user()->getKey()),
+            ))
+            ->orderBy('name')
+            ->get(['id', 'name', 'ip_address']);
         $oauthConfigured = $this->oauthConfigured();
         $configurationMessage = $oauthConfigured
             ? null
             : 'Google Cloud Shell account linking is disabled. An app owner must enable it and configure the reviewed Google OAuth web client.';
 
         return view('console.global-tests.cloud-shell-accounts', compact(
-            'workspace', 'accounts', 'oauthConfigured', 'configurationMessage',
+            'workspace', 'accounts', 'servers', 'oauthConfigured', 'configurationMessage',
         ));
+    }
+
+    public function assignServer(Request $request, string $workspace, string $account): RedirectResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        abort_unless(in_array((string) $workspace->pivot->role, ['owner', 'admin', 'operator'], true), 403);
+        $account = $this->ownedAccount($workspace, $request->user(), $account);
+        $data = $request->validate(['managed_server_id' => ['nullable', 'uuid']]);
+        $serverId = $data['managed_server_id'] ?? null;
+        if ($serverId !== null) {
+            $eligible = ManagedServer::query()
+                ->where('workspace_id', $workspace->getKey())
+                ->whereKey($serverId)
+                ->where('is_active', true)
+                ->where('is_installed', true)
+                ->when((string) $workspace->pivot->role === 'operator', fn ($query) => $query->whereHas(
+                    'allowedUsers', fn ($users) => $users->whereKey($request->user()->getKey()),
+                ))
+                ->exists();
+            if (! $eligible) {
+                return $this->accountListRedirect($workspace)->with('error', 'Select an active, installed PMTA server available to you in this workspace.');
+            }
+        }
+
+        DB::transaction(function () use ($account, $workspace, $request, $serverId): void {
+            $account->forceFill(['managed_server_id' => $serverId])->save();
+            $this->recordEvent($workspace, $account, $request->user(), 'server_assignment_changed', $serverId === null ? 'unassigned' : 'assigned', null);
+        });
+
+        return $this->accountListRedirect($workspace)->with('status', $serverId === null
+            ? 'PMTA server assignment removed. Cloud Shell delivery remains disabled.'
+            : 'PMTA server association saved. This does not configure a PMTA handoff or enable Cloud Shell delivery.');
     }
 
     public function connect(Request $request, string $workspace): RedirectResponse

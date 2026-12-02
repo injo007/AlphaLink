@@ -406,11 +406,11 @@ class CloudShellAccountManagementTest extends TestCase
         $this->actingAs($owner)
             ->postJson(route('console.global-tests.test', $workspace->getKey()), ['transport' => 'cloud_shell'])
             ->assertUnprocessable()
-            ->assertJsonPath('capability', 'blocked');
+            ->assertJsonPath('capability', 'handoff_unconfigured');
 
         $this->postJson(route('console.global-tests.test', $workspace->getKey()), ['option' => 'cloud_shell'])
             ->assertUnprocessable()
-            ->assertJsonPath('capability', 'blocked');
+            ->assertJsonPath('capability', 'handoff_unconfigured');
     }
 
     private function enableOAuth(): void

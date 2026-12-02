@@ -10,7 +10,7 @@
                 <div>
                     <div class="command-os-report-hero-eyebrow">GLOBAL TESTS // OPERATOR AUTHORIZATION</div>
                     <h1 class="command-os-report-hero-title">CLOUD SHELL ACCOUNTS</h1>
-                    <p class="command-os-report-hero-desc">Manage Google identities authorized by you for read-only Cloud Shell environment checks in this workspace.</p>
+                    <p class="command-os-report-hero-desc">Manage your Google identities and their managed PMTA server associations for future authorized tests. Cloud Shell delivery remains disabled.</p>
                 </div>
             </div>
             <div class="command-os-report-hero-right">
@@ -58,6 +58,7 @@
                         <tr>
                             <th scope="col">Google identity</th>
                             <th scope="col">Authorization</th>
+                            <th scope="col">Managed PMTA server</th>
                             <th scope="col">Environment</th>
                             <th scope="col">Last observed</th>
                             <th scope="col">Latest event / history</th>
@@ -70,6 +71,21 @@
                             <tr>
                                 <td><strong>{{ $account->email }}</strong><br><small class="text-muted">Linked only to your operator account</small></td>
                                 <td><span class="badge badge-{{ $account->authorization_status === 'authorized' ? 'success' : ($account->authorization_status === 'needs_reauth' ? 'warning' : 'secondary') }}">{{ str_replace('_', ' ', strtoupper($account->authorization_status)) }}</span></td>
+                                <td>
+                                    <form method="post" action="{{ route('console.global-tests.cloud-shell-accounts.server', [$workspace->getKey(), $account->getKey()]) }}">
+                                        @csrf
+                                        @method('PUT')
+                                        <label class="sr-only" for="cs-server-{{ $account->getKey() }}">PMTA server for {{ $account->email }}</label>
+                                        <select id="cs-server-{{ $account->getKey() }}" name="managed_server_id" class="form-control form-control-sm mb-1">
+                                            <option value="">No server assigned</option>
+                                            @foreach ($servers as $server)
+                                                <option value="{{ $server->getKey() }}" @selected((string) $account->managed_server_id === (string) $server->getKey())>{{ $server->name }} | {{ $server->ip_address }}</option>
+                                            @endforeach
+                                        </select>
+                                        <button type="submit" class="btn-command-action btn-sm">SAVE ASSOCIATION</button>
+                                    </form>
+                                    <small class="text-muted">Association only; no PMTA route is provisioned.</small>
+                                </td>
                                 <td>
                                     <span class="badge badge-light">{{ str_replace('_', ' ', strtoupper($account->environment_state)) }}</span>
                                     @if ($account->last_error_code)
@@ -117,7 +133,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="text-center text-muted py-5">No Google accounts are linked to your operator identity in this workspace.</td></tr>
+                            <tr><td colspan="7" class="text-center text-muted py-5">No Google accounts are linked to your operator identity in this workspace.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

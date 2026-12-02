@@ -430,7 +430,13 @@ class WorkspaceConsoleController extends Controller
             ->where('created_by', $request->user()->getKey())
             ->whereKey($campaign)
             ->firstOrFail();
-        abort_unless($editingCampaign->kind === 'marketing' && $editingCampaign->status === 'draft' && $editingCampaign->is_active, 409, 'Only active marketing drafts can be edited.');
+        abort_unless(
+            $editingCampaign->kind === 'marketing'
+                && in_array($editingCampaign->status, ['draft', 'preparing_snapshot', 'snapshot_failed'], true)
+                && $editingCampaign->is_active,
+            409,
+            'Only active marketing drafts can be edited.',
+        );
         $savedSetup = $editingCampaign->latestRevision?->payload['send_setup'] ?? null;
         $sendOptions = $catalog->options($workspace, $request->user(), (string) $workspace->pivot->role, [
             'sponsor_id' => $savedSetup['sponsor_id'] ?? null,
@@ -446,6 +452,7 @@ class WorkspaceConsoleController extends Controller
         return view('console.campaigns.create', [
             'workspace' => $workspace,
             'editingCampaign' => $editingCampaign,
+            'preparingCampaign' => $editingCampaign->status === 'preparing_snapshot' ? $editingCampaign : null,
             'idempotencyKey' => (string) Str::uuid(),
             'sendOptions' => $sendOptions,
             'savedOfferAssets' => $catalog->savedOfferAssets($workspace, $savedOfferId === false ? null : (int) $savedOfferId),
@@ -1241,9 +1248,12 @@ class WorkspaceConsoleController extends Controller
                     ->whereKey($source->getKey())
                     ->lockForUpdate()
                     ->firstOrFail();
-                $latestSourceRevision = $lockedSource->latestRevision()->lockForUpdate()->first();
+                $lockedSourceRevision = $lockedSource->revisions()
+                    ->whereKey($sourceRevision->getKey())
+                    ->lockForUpdate()
+                    ->first();
                 abort_unless(
-                    (string) ($latestSourceRevision?->getKey() ?? '') === (string) $sourceRevision->getKey(),
+                    $lockedSourceRevision !== null,
                     409,
                     'The source campaign changed while its clone was being prepared. Reload and try again.',
                 );
@@ -1421,8 +1431,8 @@ class WorkspaceConsoleController extends Controller
             : null;
 
         return response()->json([
-            'status' => $snapshot ? 'draft' : $campaign->status,
-            'ready' => $snapshot !== null,
+            'status' => $snapshot && $campaign->status === 'draft' ? 'draft' : $campaign->status,
+            'ready' => $snapshot !== null && $campaign->status === 'draft',
             'stage' => $campaign->snapshot_build_stage,
             'percent' => (int) $campaign->snapshot_build_percent,
             'processed' => (int) $campaign->snapshot_build_processed,

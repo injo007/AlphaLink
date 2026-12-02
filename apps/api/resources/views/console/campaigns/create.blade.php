@@ -1999,7 +1999,9 @@
             const testLogLink = document.getElementById('campaign-test-log-link');
             const runCampaignTest = async (item) => {
                 closeMenus();
-                const smtpRouteCount = routeOption?.value === 'smtp' ? (selectedIps?.options.length ?? 0) : 0;
+                const smtpRouteSelect = document.getElementById('send-route');
+                const smtpSelectedSelect = document.getElementById('send-ips-selected');
+                const smtpRouteCount = smtpRouteSelect?.value === 'smtp' ? (smtpSelectedSelect?.options.length ?? 0) : 0;
                 const testItems = Array.from(document.querySelectorAll('[data-campaign-menu-action="test"]'));
                 const originalMarkup = item.innerHTML;
                 testItems.forEach((button) => {

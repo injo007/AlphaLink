@@ -607,3 +607,7 @@ E-CS-11 deployment verification: GitHub `master` and active AlphaLink release ma
 ## Isolated PMTA A2 mock validation — E-CS-12 — 2026-12-02
 
 In an internal Docker network, the reviewed PMTA 4.5r11 binary sent synthetic mail from a dedicated VMTA to a loopback SMTP mock. A mock 250 yielded a genuine `d` accounting row and a cryptographically valid native DKIM signature; mock 550 yielded `b` with its diagnostic retained but a generic `5.0.0` status. Temporary 451 and EOF queued without immediate accounting. With `retry-after 1m`/`bounce-after 15s`, 451 caused two attempts by 75 seconds before a time-expired bounce; PMTA rejected `max-attempts 1` as an unknown directive. This exposes an unresolved duplicate-risk/cleanup gate. No AlphaLink CS submission, Cloud Shell, external SMTP or live PMTA change occurred. Live transport remains false; ALPHALINK-CS-A2-001 is BLOCKED for safe handoff.
+
+## Dormant CS attempt ledger — E-CS-13 — 2026-12-02
+
+Added a workspace-scoped CS attempt record and service for reservation, single outbound claim, observed SMTP outcome and non-replayable uncertain state. This is not connected to Global Tests, PMTA, Cloud Shell or a sending path. PHP 8.5.12 synthetic ledger/Global Tests/account suites pass 38 / 268. It cannot stop PMTA queue retries observed in E-CS-12; A2 remains BLOCKED and live transport stays disabled.

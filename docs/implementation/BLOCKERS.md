@@ -906,3 +906,7 @@ The missing PMTA-to-Cloud-Shell handoff is confirmed in source; account and serv
 ## 2026-12-02 A2 retry and ambiguous-outcome blocker — E-CS-12
 
 An isolated PMTA 4.5r11 test directly verified a signed `smtp-out` message and controlled 250/550 accounting. It also disproved the proposed retry safety: `max-attempts 1` is rejected as an unknown directive; a synthetic 451 under `retry-after 1m` and `bounce-after 15s` resulted in two receiver attempts before a time-expired bounce. EOF after DATA stayed queued in the short run. This is unacceptable for an ambiguous final-hop outcome because a receiver could have accepted the message before the acknowledgement was lost. No CS production VMTA/bridge configuration or live transport may be enabled until a version-verified single-attempt or idempotent ambiguous-outcome design passes isolated tests, along with correlation, cleanup, isolation and supported-use gates. No live PMTA infrastructure or Cloud Shell was modified.
+
+## 2026-12-02 Dormant A2 attempt ledger boundary — E-CS-13
+
+The new application ledger enforces a single claim and preserves unknown/deferred outcomes, but it is not connected to a sender and cannot control PowerMTA's own queued-message retries. The E-CS-12 duplicate-risk counterexample, app-to-PMTA accounting correlation, cleanup and supported-use gates remain blocking. Synthetic validation passed 38 tests / 268 assertions; live transport stays disabled.

@@ -144,8 +144,8 @@ class WorkspaceGlobalTestController extends Controller
             || in_array(strtolower((string) $request->input('option', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true);
         if ($cloudShellRequested) {
             return response()->json([
-                'message' => 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.',
-                'capability' => 'blocked',
+                'message' => 'The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink did not submit this test.',
+                'capability' => 'handoff_unconfigured',
             ], 422);
         }
         $data = $request->validate([

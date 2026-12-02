@@ -1,3 +1,9 @@
+# Current Cloud Shell route blocker — 2026-12-02
+
+The user screenshot shows one authorized account selected and a PMTA server selected. The account picker works; the failure occurs because the current application has no PMTA-to-Cloud-Shell provisioning or handoff path. The Global Tests controller returns HTTP 422 before either PMTA sender or history persistence, and the browser stops before making the request. The CS option now says `route not configured` and the page explains that account selection does not create a PMTA route.
+
+Do not enable a live route based on the UI selection. Current Google documentation describes Cloud Shell as an interactive environment and documents lifecycle/SSH operations and `gcloud cloud-shell ssh --command`; it does not establish Cloud Shell as an SMTP relay. Supported use remains UNKNOWN. A16 and the isolated phase 3 handoff/accounting gate remain open; live transport stays disabled.
+
 ## 2026-11-28 Shared Warmup MIME serialization — E-CAMP-185
 
 Test and queued Warmup Send now serialize through one helper. It repairs bare multipart boundary lines, removes empty lines between MIME part headers, normalizes line endings and preserves the HTML body. Synthetic serializer and worker checks pass (2 tests / 45 assertions; two warnings). The adjacent test-route case stops at a synthetic route with no verified tracking HTTPS hostname (422) before transport. No production login or real message send occurred; actual mailbox delivery remains unverified. Keep AlphaLink Warmup TESTING and historic DMS-WARMUP-001 INVESTIGATING.

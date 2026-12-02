@@ -7,6 +7,7 @@
     const form = document.getElementById('global-test-form');
     const byId = (id) => document.getElementById(id);
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const cloudShellHandoffUnavailableMessage = 'The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink did not submit this test.';
     const headerElement = byId('header');
     const bodyElement = byId('body');
     const aceBase = `${window.location.origin}/console-assets/vendor/ace`;
@@ -631,7 +632,7 @@
         const behavior = byId('send-route-behavior');
         if (behavior) {
             behavior.innerHTML = cloudShellLocked
-                ? 'Choose your authorized Cloud Shell account in this route list and the PMTA server above. PMTA handoff and CS delivery remain blocked until supported-use and live-transport verification pass.'
+                ? 'The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink does not submit this test.'
                 : route === 'smtp'
                     ? 'Option SMTP selects the outbound relay. <code>[smtp]</code> is its username and <code>[smtp_name]</code> is its label.'
                     : route === 'vmta'
@@ -779,7 +780,7 @@
         if (sendBtn) {
             sendBtn.disabled = !canDispatch;
             sendBtn.title = cloudShellLocked
-                ? 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.'
+                ? cloudShellHandoffUnavailableMessage
                 : projected > maxMessages
                 ? `Reduce this run to ${maxMessages} messages or fewer.`
                 : page.dataset.canSend !== 'true' ? 'Your role cannot dispatch Global Tests.' : '';
@@ -1160,7 +1161,7 @@
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (optionSelect.value === 'cloud_shell') {
-            const message = 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.';
+            const message = cloudShellHandoffUnavailableMessage;
             setStatus(message, 'warning');
             showToast(message, 'warning');
             return;

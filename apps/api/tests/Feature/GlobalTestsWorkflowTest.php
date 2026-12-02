@@ -58,18 +58,23 @@ class GlobalTestsWorkflowTest extends TestCase
             ->assertSee('id="global-server-search-dialog"', false)
             ->assertSee('id="global-pmta-panels"', false)
             ->assertSee('id="global-projected-messages"', false)
-            ->assertSee('<option value="cloud_shell">CS (verification pending)</option>', false)
+            ->assertSee('<option value="cloud_shell">CS (route not configured)</option>', false)
             ->assertSee('No authorized Cloud Shell account is linked to your user in this workspace.')
             ->assertSee('Manage Cloud Shell accounts')
             ->assertDontSee('limited to one recipient')
-            ->assertSee('CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.')
+            ->assertSee('The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink does not submit this test.')
             ->assertSee('id="cloud-shell-lock-hint"', false);
     }
 
-    public function test_selectable_cloud_shell_option_is_rejected_before_any_sender_is_called(): void
+    public function test_selected_cloud_shell_account_and_pmta_server_have_no_dispatch_handoff(): void
     {
         $owner = $this->owner();
         $workspace = $this->workspace($owner, 'owner');
+        $server = $this->server($workspace, $owner, '203.0.113.40');
+        $account = WorkspaceCloudShellAccount::factory()->create([
+            'workspace_id' => $workspace->getKey(),
+            'user_id' => $owner->getKey(),
+        ]);
 
         $runner = Mockery::mock(AlphaLinkGlobalTestRunner::class);
         $runner->shouldNotReceive('run');
@@ -81,17 +86,19 @@ class GlobalTestsWorkflowTest extends TestCase
         $this->actingAs($owner)
             ->postJson(route('console.global-tests.test', $workspace->getKey()), [
                 'option' => 'cloud_shell',
+                'servers' => [$server->getKey()],
+                'ips' => [$account->getKey()],
                 'email_test' => ['test@example.test'],
                 'repeat' => 1,
             ])
             ->assertStatus(422)
-            ->assertJsonPath('capability', 'blocked')
-            ->assertJsonPath('message', 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.');
+            ->assertJsonPath('capability', 'handoff_unconfigured')
+            ->assertJsonPath('message', 'The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink did not submit this test.');
 
         $this->assertDatabaseCount('workspace_global_test_logs', 0);
     }
 
-    public function test_cloud_shell_test_with_multiple_recipients_and_repeats_stays_behind_live_transport_lock(): void
+    public function test_cloud_shell_test_with_multiple_recipients_and_repeats_is_rejected_without_a_quantity_cap(): void
     {
         $owner = $this->owner();
         $workspace = $this->workspace($owner, 'owner');
@@ -110,8 +117,8 @@ class GlobalTestsWorkflowTest extends TestCase
                 'repeat' => 5,
             ])
             ->assertUnprocessable()
-            ->assertJsonPath('capability', 'blocked')
-            ->assertJsonPath('message', 'CS delivery is blocked for every recipient count until supported-use and live-transport verification pass. No recipient limit is configured.');
+            ->assertJsonPath('capability', 'handoff_unconfigured')
+            ->assertJsonPath('message', 'The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink did not submit this test.');
 
         $this->assertDatabaseCount('workspace_global_test_logs', 0);
     }

@@ -1734,7 +1734,7 @@ class WorkspaceConsoleController extends Controller
                 ->where('workspace_id', $workspace->getKey())
                 ->where('user_id', $request->user()->getKey())
                 ->where('authorization_status', 'authorized')
-                ->when($accountIds !== [], fn (Builder $query) => $query->whereIn('id', $accountIds))
+                ->when($accountIds !== [], fn ($query) => $query->whereIn('id', $accountIds))
                 ->get();
             if ($accounts->isEmpty()) {
                 throw ValidationException::withMessages(['send_setup.ip_ids' => 'Select at least one authorized Cloud Shell account.']);

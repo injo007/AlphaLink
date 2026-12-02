@@ -1554,7 +1554,6 @@
                                         <option value="domain" @selected($setup['route_option'] === 'domain')>DOMAIN</option>
                                         <option value="cloud_shell" @selected($setup['route_option'] === 'cloud_shell')>CS (Cloud Shell Direct)</option>
                                     </select>
-                                    <small class="form-text text-muted">CS sends directly through your authorized Google Cloud Shell accounts (bypasses PMTA).</small>
                                 </div>
                                 <div class="form-group col-sm-6 col-md-2">
                                     <label for="send-ip-type"><i class="fas fa-shield-alt campaign-field-icon" aria-hidden="true"></i>Type IP:</label>

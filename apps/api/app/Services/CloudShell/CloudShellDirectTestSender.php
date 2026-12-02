@@ -300,6 +300,7 @@ class CloudShellDirectTestSender
         ];
         $boundaryCache = [];
         $renderedHeader = trim($this->tagRenderer->render($headerTemplate, $tags, $placeholderRows, $idx, $boundaryCache));
+        $renderedHeader = preg_replace("/(\r?\n){2,}/", "\r\n", $renderedHeader) ?? $renderedHeader;
         $renderedBody = $this->tagRenderer->render($bodyTemplate, $tags, $placeholderRows, $idx, $boundaryCache);
         $renderedReturnPath = trim($this->tagRenderer->render($returnPathTemplate, $tags, $placeholderRows, $idx, $boundaryCache));
 

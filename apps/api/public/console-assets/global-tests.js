@@ -78,6 +78,7 @@
         status.className = `alert alert-${tone} mt-3`;
         status.textContent = message;
         status.hidden = false;
+        status.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     };
 
     const jsonRequest = async (url, options = {}) => {
@@ -846,10 +847,12 @@
             updateRouteCountsAndSummary();
         }
 
-        const selectedServers = [...serverSelect.selectedOptions].map((option) => option.value);
+        const selectedServers = optionSelect.value === 'cloud_shell'
+            ? []
+            : [...serverSelect.selectedOptions].map((option) => option.value);
         catalogUrl.searchParams.delete('servers[]');
         catalogUrl.searchParams.delete('servers');
-        if (!includeServerChoices || selectedServers.length > 0) {
+        if (selectedServers.length > 0) {
             selectedServers.forEach((id) => catalogUrl.searchParams.append('servers[]', id));
         }
         catalogUrl.searchParams.set('option', optionSelect.value);

@@ -411,10 +411,11 @@ class AlphaLinkCampaignSendCatalog
                 ->where('user_id', $user->getKey())
                 ->where('authorization_status', 'authorized')
                 ->when(
-                    $selectedServerIds !== [],
-                    fn (Builder $query) => $query->whereIn('managed_server_id', $selectedServerIds),
-                    fn (Builder $query) => $directSendEnabled
-                        ? $query->where(fn (Builder $inner) => $inner->whereNull('managed_server_id')->orWhereIn('managed_server_id', $servers->pluck('id')))
+                    ! $directSendEnabled || $selectedServerIds !== [],
+                    fn (Builder $query) => $selectedServerIds !== []
+                        ? ($directSendEnabled
+                            ? $query->where(fn (Builder $inner) => $inner->whereNull('managed_server_id')->orWhereIn('managed_server_id', $selectedServerIds))
+                            : $query->whereIn('managed_server_id', $selectedServerIds))
                         : $query->whereIn('managed_server_id', $servers->pluck('id')),
                 )
                 ->orderBy('email')

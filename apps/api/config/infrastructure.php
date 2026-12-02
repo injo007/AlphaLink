@@ -6,6 +6,11 @@ $applyFirewall = env('ALPHALINK_INSTALL_APPLY_FIREWALL');
 $allowAllMonitor = env('ALPHALINK_INSTALL_ALLOW_ALL_MONITOR');
 
 return [
+    'app_access' => [
+        'helper_path' => env('ALPHALINK_APP_ACCESS_HELPER', '/usr/local/sbin/alphalink-app-access'),
+        'use_sudo' => filter_var(env('ALPHALINK_APP_ACCESS_USE_SUDO', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
     // AlphaLink keeps installation settings under its own environment
     // namespace; these defaults mirror the inspected source behavior.
     'pmta_port' => (int) (env('ALPHALINK_INSTALL_PMTA_PORT') ?: env('INFRASTRUCTURE_PMTA_PORT', 1212)),

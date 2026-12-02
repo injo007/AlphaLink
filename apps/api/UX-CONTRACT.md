@@ -10,6 +10,15 @@ This document defines current AlphaLink interface behavior. It is scoped to Alph
 - **Language and dates:** English interface; dates use the configured application timezone.
 - **Accessibility:** Keep semantic headings and controls, keyboard operation, visible focus, accessible status names, and readable contrast.
 
+## Login access proxy control
+
+- Only the global Owner sees the **Login Access Proxy** card on the Settings page.
+- **Proxy required** restores the root-owned Nginx allowlist used by the existing frontend proxy and blocks other source addresses at Nginx.
+- **Direct access on** changes the app HTTPS access include to `allow all`, so the normal AlphaLink sign-in page is reachable from any network.
+- The displayed status is read from the active Nginx access configuration. A failed status check is shown as unknown and does not guess the current mode.
+- Every change is serialized, written atomically, validated with `nginx -t`, and rolled back if Nginx rejects or cannot reload it. The chosen mode survives subsequent guarded deployments.
+- This control changes only origin Nginx ingress. It does not change Cloudflare DNS, application credentials, PMTA, Squid, or outbound proxy behavior.
+
 ## Core workflows
 
 | Area | Current behavior | Verification source |

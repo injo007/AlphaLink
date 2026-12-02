@@ -53,9 +53,32 @@ verify_local_https_application_health() {
         --resolve "${domain}:443:127.0.0.1" "https://${domain}/sign-in"
 }
 
+install_app_access_helper() {
+    local source="$API_ROOT/bin/alphalink-app-access"
+    local sudoers=/etc/sudoers.d/alphalink-app-access temporary_sudoers
+
+    [[ -x "$source" ]] || fail 'The app access helper is missing or not executable.'
+    command -v sudo >/dev/null 2>&1 || fail 'The sudo package is required for the app access control.'
+    command -v visudo >/dev/null 2>&1 || fail 'visudo is required for the app access control.'
+
+    install -o root -g root -m 0755 -- "$source" /usr/local/sbin/alphalink-app-access
+    temporary_sudoers="$(mktemp /etc/sudoers.d/.alphalink-app-access.XXXXXX)"
+    printf '%s\n' \
+        'www-data ALL=(root) NOPASSWD: /usr/local/sbin/alphalink-app-access status' \
+        'www-data ALL=(root) NOPASSWD: /usr/local/sbin/alphalink-app-access require-proxy' \
+        'www-data ALL=(root) NOPASSWD: /usr/local/sbin/alphalink-app-access allow-direct' \
+        > "$temporary_sudoers"
+    chmod 0440 "$temporary_sudoers"
+    visudo -cf "$temporary_sudoers" >/dev/null
+    mv -- "$temporary_sudoers" "$sudoers"
+    chown root:root "$sudoers"
+}
+
 restrict_app_https_ingress() {
     local domain="$1" config=/etc/nginx/sites-available/alphalink
-    local access=/etc/nginx/alphalink-app-access.conf allowed_list address
+    local access=/etc/nginx/alphalink-app-access.conf
+    local restricted=/etc/nginx/alphalink-app-access-restricted.conf
+    local mode_file="$ENV_ROOT/app-access-mode" mode allowed_list address
     local -a allowed_ips=()
 
     valid_app_domain "$domain" || fail 'Cannot restrict app ingress without a valid app domain.'
@@ -72,8 +95,12 @@ restrict_app_https_ingress() {
             printf 'allow %s;\n' "$address"
         done
         printf 'deny all;\n'
-    } > "$access"
-    chmod 0644 "$access"
+    } > "$restricted"
+    chmod 0644 "$restricted"
+    chown root:root "$restricted"
+    if [[ ! -f "$access" ]]; then
+        install -o root -g root -m 0644 -- "$restricted" "$access"
+    fi
 
     cat > /etc/nginx/alphalink-public-callbacks.conf <<'NGINX'
 location ~ ^/api/v1/(?:health|subscribe|contact|opt-out|tracking/campaign-events|stats|campaign|drop|stats-drop|campaigns/[0-9a-f-]+/(?:test-click|[0-9a-f-]+/(?:click|unsubscribe)))$ {
@@ -106,8 +133,27 @@ if callbacks not in content:
 config.write_text(content)
 PYTHON
 
-    nginx -t || fail 'The restricted app Nginx configuration is invalid.'
-    systemctl reload nginx
+    install_app_access_helper
+    if [[ -f "$mode_file" ]]; then
+        mode="$(tr -d '[:space:]' < "$mode_file")"
+    elif grep -Eq '^[[:space:]]*allow[[:space:]]+all;' "$access" \
+        && ! grep -Eq '^[[:space:]]*deny[[:space:]]+all;' "$access"; then
+        mode=direct
+    else
+        mode=required
+    fi
+
+    case "$mode" in
+        required)
+            /usr/local/sbin/alphalink-app-access require-proxy >/dev/null
+            ;;
+        direct)
+            /usr/local/sbin/alphalink-app-access allow-direct >/dev/null
+            ;;
+        *)
+            fail 'The saved app access mode is invalid.'
+            ;;
+    esac
 }
 
 valid_public_ipv4() {
@@ -2151,7 +2197,7 @@ apt-get install -y --no-install-recommends software-properties-common
 add-apt-repository -y universe >/dev/null
 apt-get update
 apt-get install -y --no-install-recommends \
-    ca-certificates certbot composer curl git nginx openssl postgresql-18 postgresql-client-18 \
+    ca-certificates certbot composer curl git nginx openssl postgresql-18 postgresql-client-18 sudo \
     python3-certbot-nginx ufw unzip valkey-server valkey-tools \
     nodejs npm \
     "php${PHP_VERSION}-bcmath" "php${PHP_VERSION}-cli" "php${PHP_VERSION}-curl" \

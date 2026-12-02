@@ -79,6 +79,52 @@
                     </div>
                 @endif
 
+                @if ($canManageFrontendAccess)
+                    <section class="command-os-settings-card mb-4" aria-labelledby="frontend-access-title">
+                        <header class="command-os-settings-card-header">
+                            <div class="command-os-settings-card-title-group">
+                                <div class="command-os-settings-card-icon"><i class="fas fa-user-shield"></i></div>
+                                <div class="command-os-settings-card-titles">
+                                    <h3 id="frontend-access-title">LOGIN ACCESS PROXY</h3>
+                                    <p>Choose whether AlphaLink requires the private access proxy or accepts direct connections.</p>
+                                </div>
+                            </div>
+                            <div class="command-os-settings-card-tag">
+                                @if ($frontendAccessStatus === 'required')
+                                    PROXY REQUIRED
+                                @elseif ($frontendAccessStatus === 'direct')
+                                    DIRECT ACCESS ON
+                                @else
+                                    STATUS UNKNOWN
+                                @endif
+                            </div>
+                        </header>
+                        <div class="command-os-settings-card-body">
+                            @if ($frontendAccessError)
+                                <div class="alert alert-warning" role="status">{{ $frontendAccessError }}</div>
+                            @else
+                                <p class="mb-3">
+                                    @if ($frontendAccessStatus === 'required')
+                                        Direct requests are blocked by Nginx. Use the configured access proxy to sign in.
+                                    @else
+                                        The sign-in page and authenticated frontend are reachable directly from any network.
+                                    @endif
+                                </p>
+                                <form action="{{ route('clean.console.app-settings.frontend-access.update') }}" method="POST">
+                                    @csrf
+                                    <button type="submit" name="proxy_required" value="0" class="btn btn-primary mr-2" @disabled($frontendAccessStatus === 'direct')>
+                                        Allow access from anywhere
+                                    </button>
+                                    <button type="submit" name="proxy_required" value="1" class="btn btn-alt-secondary" @disabled($frontendAccessStatus === 'required') onclick="return confirm('Direct access will be blocked. Confirm that your private access proxy is available before continuing.')">
+                                        Require access proxy
+                                    </button>
+                                </form>
+                                <small class="text-muted d-block mt-2">This changes AlphaLink's Nginx ingress rule only. It does not change Cloudflare DNS, PMTA, Squid, or outbound traffic.</small>
+                            @endif
+                        </div>
+                    </section>
+                @endif
+
                 <form id="workspace-settings-form" action="{{ route('console.app-settings.update', $workspace->id) }}" method="POST" novalidate>
                     @csrf
                     <input type="hidden" name="return_tab" id="settings-return-tab" value="settings">

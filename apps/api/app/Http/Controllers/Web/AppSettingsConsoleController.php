@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Authorization\WorkspaceAccess;
 use App\Services\Campaigns\CampaignRedirectUrlPolicy;
+use App\Services\Infrastructure\AppFrontendAccessException;
+use App\Services\Infrastructure\AppFrontendAccessManager;
 use App\Services\Telegram\TelegramAlertService;
 use App\Services\Workspace\WorkspaceBackupService;
 use Illuminate\Contracts\View\View;
@@ -117,10 +119,24 @@ class AppSettingsConsoleController extends Controller
         'allow_all_monitor',
     ];
 
-    public function index(Request $request, string $workspaceId, TelegramAlertService $telegram): View
-    {
+    public function index(
+        Request $request,
+        string $workspaceId,
+        TelegramAlertService $telegram,
+        AppFrontendAccessManager $frontendAccess,
+    ): View {
         $workspace = $this->workspaceFor($request->user(), $workspaceId, true);
         $canManageGeneralSettings = in_array($workspace->pivot->role, ['owner', 'admin'], true);
+        $canManageFrontendAccess = $request->user()->isOwner();
+        $frontendAccessStatus = null;
+        $frontendAccessError = null;
+        if ($canManageFrontendAccess) {
+            try {
+                $frontendAccessStatus = $frontendAccess->status();
+            } catch (AppFrontendAccessException) {
+                $frontendAccessError = 'The server access control is unavailable.';
+            }
+        }
         $genericSettings = $workspace->appSettings?->settings ?? [];
         $infrastructureSettings = $workspace->infrastructureSettings;
         $configured = config('infrastructure.bulk_install_settings', []);
@@ -195,7 +211,54 @@ class AppSettingsConsoleController extends Controller
 
         $telegramConfig = $telegram->getConfigForWorkspace($workspace);
 
-        return view('console.app-settings.index', compact('workspace', 'settings', 'secretConfigured', 'secretStored', 'canManageGeneralSettings', 'telegramConfig'));
+        return view('console.app-settings.index', compact(
+            'workspace',
+            'settings',
+            'secretConfigured',
+            'secretStored',
+            'canManageGeneralSettings',
+            'canManageFrontendAccess',
+            'frontendAccessStatus',
+            'frontendAccessError',
+            'telegramConfig',
+        ));
+    }
+
+    public function updateFrontendAccess(
+        Request $request,
+        string $workspaceId,
+        AppFrontendAccessManager $frontendAccess,
+    ): RedirectResponse {
+        $workspace = $this->workspaceFor($request->user(), $workspaceId, true);
+        abort_unless($request->user()->isOwner(), 403, 'Only the AlphaLink Owner can change frontend access.');
+
+        $validated = $request->validate([
+            'proxy_required' => ['required', 'boolean'],
+        ]);
+        $proxyRequired = (bool) $validated['proxy_required'];
+
+        try {
+            $frontendAccess->setProxyRequired($proxyRequired);
+        } catch (AppFrontendAccessException $exception) {
+            return redirect()->route('clean.console.app-settings.index')
+                ->withErrors(['frontend_access' => $exception->getMessage()]);
+        }
+
+        AuditEvent::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'actor_user_id' => $request->user()->getKey(),
+            'action' => 'app.frontend_access_updated',
+            'subject_type' => 'app_frontend_access',
+            'subject_id' => 'global',
+            'request_id' => $request->attributes->get('request_id'),
+            'properties' => ['proxy_required' => $proxyRequired],
+            'occurred_at' => now(),
+        ]);
+
+        return redirect()->route('clean.console.app-settings.index')
+            ->with('status', $proxyRequired
+                ? 'Proxy-only access is enabled. Direct requests are blocked by Nginx.'
+                : 'Direct access is enabled. AlphaLink can be opened from any network.');
     }
 
     public function saveTelegramEventRules(Request $request, string $workspaceId, TelegramAlertService $telegram): JsonResponse

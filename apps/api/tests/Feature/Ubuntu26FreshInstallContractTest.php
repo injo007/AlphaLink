@@ -7,6 +7,23 @@ use Tests\TestCase;
 
 class Ubuntu26FreshInstallContractTest extends TestCase
 {
+    public function test_installer_provisions_the_scoped_frontend_access_helper(): void
+    {
+        $installer = file_get_contents(base_path('../../install-ubuntu-26.sh'));
+        $helper = file_get_contents(base_path('bin/alphalink-app-access'));
+
+        $this->assertIsString($installer);
+        $this->assertIsString($helper);
+        $this->assertStringContainsString('install_app_access_helper', $installer);
+        $this->assertStringContainsString('/etc/nginx/alphalink-app-access-restricted.conf', $installer);
+        $this->assertStringContainsString('/etc/alphalink/app-access-mode', $helper);
+        $this->assertStringContainsString('www-data ALL=(root) NOPASSWD: /usr/local/sbin/alphalink-app-access allow-direct', $installer);
+        $this->assertStringContainsString('www-data ALL=(root) NOPASSWD: /usr/local/sbin/alphalink-app-access require-proxy', $installer);
+        $this->assertStringContainsString("printf 'allow all;\\n'", $helper);
+        $this->assertStringContainsString('systemctl reload nginx', $helper);
+        $this->assertStringContainsString('the previous configuration was restored', strtolower($helper));
+    }
+
     public function test_fresh_installer_sets_up_postgres_persistent_private_storage_and_suppression_worker(): void
     {
         $repositoryRoot = dirname(base_path(), 2);

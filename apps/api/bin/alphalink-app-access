@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+umask 022
+
+readonly ACTIVE_CONFIG=/etc/nginx/alphalink-app-access.conf
+readonly RESTRICTED_CONFIG=/etc/nginx/alphalink-app-access-restricted.conf
+readonly MODE_FILE=/etc/alphalink/app-access-mode
+readonly LOCK_FILE=/run/lock/alphalink-app-access.lock
+
+fail() {
+    printf 'ERROR: %s\n' "$*" >&2
+    exit 1
+}
+
+current_mode() {
+    [[ -f "$ACTIVE_CONFIG" ]] || fail 'The active app access configuration is missing.'
+
+    if /usr/bin/grep -Eq '^[[:space:]]*allow[[:space:]]+all;' "$ACTIVE_CONFIG" \
+        && ! /usr/bin/grep -Eq '^[[:space:]]*deny[[:space:]]+all;' "$ACTIVE_CONFIG"; then
+        printf 'direct\n'
+        return
+    fi
+
+    if /usr/bin/grep -Eq '^[[:space:]]*deny[[:space:]]+all;' "$ACTIVE_CONFIG" \
+        && ! /usr/bin/grep -Eq '^[[:space:]]*allow[[:space:]]+all;' "$ACTIVE_CONFIG"; then
+        printf 'required\n'
+        return
+    fi
+
+    fail 'The app access configuration has an unknown state.'
+}
+
+apply_mode() {
+    local mode="$1" temporary_config temporary_mode backup_config
+
+    (( EUID == 0 )) || fail 'Root privileges are required to change app access.'
+    [[ -f "$RESTRICTED_CONFIG" ]] || fail 'The restricted app access template is missing.'
+    /usr/bin/grep -Eq '^[[:space:]]*deny[[:space:]]+all;' "$RESTRICTED_CONFIG" \
+        || fail 'The restricted app access template is invalid.'
+    ! /usr/bin/grep -Eq '^[[:space:]]*allow[[:space:]]+all;' "$RESTRICTED_CONFIG" \
+        || fail 'The restricted app access template cannot allow all traffic.'
+
+    exec 9>"$LOCK_FILE"
+    /usr/bin/flock -w 10 9 || fail 'Another app access update is already running.'
+
+    temporary_config="$(/usr/bin/mktemp /etc/nginx/.alphalink-app-access.XXXXXX)"
+    temporary_mode="$(/usr/bin/mktemp /etc/alphalink/.app-access-mode.XXXXXX)"
+    backup_config="$(/usr/bin/mktemp /etc/nginx/.alphalink-app-access-backup.XXXXXX)"
+    trap '/usr/bin/rm -f -- "$temporary_config" "$temporary_mode" "$backup_config"' EXIT
+
+    if [[ -f "$ACTIVE_CONFIG" ]]; then
+        /usr/bin/cp -- "$ACTIVE_CONFIG" "$backup_config"
+    else
+        : > "$backup_config"
+    fi
+
+    case "$mode" in
+        required)
+            /usr/bin/cp -- "$RESTRICTED_CONFIG" "$temporary_config"
+            ;;
+        direct)
+            printf 'allow all;\n' > "$temporary_config"
+            ;;
+        *)
+            fail 'Unsupported app access mode.'
+            ;;
+    esac
+
+    /usr/bin/install -o root -g root -m 0644 -- "$temporary_config" "$ACTIVE_CONFIG"
+    if ! /usr/sbin/nginx -t >/dev/null 2>&1 || ! /usr/bin/systemctl reload nginx; then
+        if [[ -s "$backup_config" ]]; then
+            /usr/bin/install -o root -g root -m 0644 -- "$backup_config" "$ACTIVE_CONFIG"
+            /usr/sbin/nginx -t >/dev/null 2>&1 && /usr/bin/systemctl reload nginx >/dev/null 2>&1 || true
+        fi
+        fail 'Nginx rejected the app access update; the previous configuration was restored.'
+    fi
+
+    printf '%s\n' "$mode" > "$temporary_mode"
+    if ! /usr/bin/install -o root -g root -m 0644 -- "$temporary_mode" "$MODE_FILE"; then
+        /usr/bin/install -o root -g root -m 0644 -- "$backup_config" "$ACTIVE_CONFIG"
+        /usr/sbin/nginx -t >/dev/null 2>&1 && /usr/bin/systemctl reload nginx >/dev/null 2>&1 || true
+        fail 'The app access state could not be saved; the previous configuration was restored.'
+    fi
+    /usr/bin/rm -f -- "$temporary_config" "$temporary_mode" "$backup_config"
+    trap - EXIT
+    printf '%s\n' "$mode"
+}
+
+case "${1:-}" in
+    status)
+        [[ "$#" -eq 1 ]] || fail 'Status does not accept arguments.'
+        current_mode
+        ;;
+    require-proxy)
+        [[ "$#" -eq 1 ]] || fail 'Require-proxy does not accept arguments.'
+        apply_mode required
+        ;;
+    allow-direct)
+        [[ "$#" -eq 1 ]] || fail 'Allow-direct does not accept arguments.'
+        apply_mode direct
+        ;;
+    *)
+        fail 'Usage: alphalink-app-access {status|require-proxy|allow-direct}'
+        ;;
+esac

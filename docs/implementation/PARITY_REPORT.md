@@ -24,8 +24,6 @@ AlphaLink now exposes independent Seed Lists View and Manage choices in Global U
 
 > **Archived comparison report.** Its dated comparisons and status snapshots preserve historical evidence; they do not define AlphaLink's current product identity or active requirements.
 
-> **Archived comparison report.** Its dated comparisons and status snapshots preserve historical evidence; they do not define AlphaLink's current product identity or active requirements.
-
 ## Cross-route rate-limit isolation and worker capacity — E-CAMP-187 (2026-11-30)
 
 Laravel's generic `throttle:N,1` middleware originally keyed authenticated requests by user ID alone, so separate Campaign, Warmup, suppression-file, and other actions could consume one another's allowances. `RouteScopedThrottleRequests` now includes the authenticated actor, route, and workspace in generic keys. Named Campaign/Warmup draft, revision, and send limits include the route action, while their current per-action thresholds remain in place. Focused PHP 8.5.12 Docker tests pass: route isolation (2 / 19 assertions), Campaign edit versus Drop suppression isolation (1 / 11), and suppression upload cases (4 / 26). The exact production endpoint behind the screenshot is UNKNOWN because no request path or server log was available.
@@ -50,6 +48,12 @@ The received-message screenshot showed part-level `Content-Type` and `Content-Tr
 ## Live Warmup RFC 5322 From header — E-CAMP-183 (2026-11-28)
 
 The normal Warmup Test uses a separate message builder from queued live Warmup sends. The live builder replaced the rendered `From` field with its mailbox address, which discarded a configured display name; it also accepted blank lines inside the separate header template and emitted raw LF headers before a CRLF separator. It now preserves a valid formatted sender, removes blank lines from the header-only template, canonicalizes the resulting RFC header and body to CRLF, and validates exactly one usable `From` before the worker can send. The Gmail response itself was not captured at the raw-message boundary, so attributing the rejection to malformed serialization remains an evidence-backed inference. PHP lint and `git diff --check` pass. Pint cannot run because host PHP 8.3.6 lacks XML; tests and live app/mailbox verification were not run. This is an AlphaLink BUG fix; no DMS behavior is inferred. Keep DMS-WARMUP-001 INVESTIGATING and AlphaLink Warmup TESTING.
+
+## My Campaigns responsive register — E-CAMP-182 (2026-11-28)
+
+The register keeps every existing column, toolbar filter, analytics control, and route-backed campaign action. Its horizontal table region is keyboard-focusable with an accessible name, and a scroll hint appears through tablet widths. The progress track is limited to 17rem and reduced to 4px high; progress values and all accepted/rejected/suppressed/uncertain counts, states, pacing details, and error explanations remain visible. Action buttons now match their four-column layout instead of overflowing their grid tracks; touch-width layouts retain larger buttons.
+
+This is an AlphaLink-only presentation refinement based on the user screenshot and current campaign register markup. No campaign behavior, permissions, persistence, or routes changed. No authenticated browser session or test suite was run; the screenshot-driven rendering still needs a browser check. DMS-CAMP-001 remains IMPLEMENTING; no historical behavior was inferred.
 
 ## Create & Send Warmup conflict recovery — E-CAMP-181 (2026-11-28)
 

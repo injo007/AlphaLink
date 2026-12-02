@@ -183,7 +183,7 @@
                 @method('PATCH')
             </form>
 
-            <div class="table-responsive campaign-register-table-wrap">
+            <div class="table-responsive campaign-register-table-wrap" tabindex="0" role="region" aria-label="Campaign register. Scroll horizontally to view every column.">
                 <table class="table table-sm table-hover campaign-register-table" aria-label="My campaigns">
                     <thead>
                         <tr>
@@ -337,7 +337,7 @@
                                     @endphp
                                     @if ($campaign->status === 'preparing_snapshot')
                                         <span class="badge badge-primary" data-snapshot-state>PREPARING SUPPRESSION</span>
-                                        <div class="progress mt-1" style="height: .7rem" role="progressbar" aria-label="Campaign suppression preparation" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (int) $campaign->snapshot_build_percent }}" @if ($canManageVisibleCampaigns) data-campaign-snapshot-progress data-progress-url="{{ route('console.campaigns.snapshot-progress', [$workspace->id, $campaign->id]) }}" @endif>
+                                        <div class="progress campaign-progress-track" role="progressbar" aria-label="Campaign suppression preparation" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (int) $campaign->snapshot_build_percent }}" @if ($canManageVisibleCampaigns) data-campaign-snapshot-progress data-progress-url="{{ route('console.campaigns.snapshot-progress', [$workspace->id, $campaign->id]) }}" @endif>
                                             <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: {{ max(5, (int) $campaign->snapshot_build_percent) }}%"></div>
                                         </div>
                                         <div class="small text-muted" data-snapshot-summary>{{ $canOperateCampaigns ? 'Preparing the cloned recipient list…' : 'Recipient preparation is underway.' }}</div>
@@ -352,7 +352,7 @@
                                         @endif
                                     @elseif ($sendRun)
                                         <span class="badge {{ in_array($sendRun->state, ['completed', 'running'], true) ? 'badge-primary' : (in_array($sendRun->state, ['needs_review', 'paused'], true) ? 'badge-warning' : ($sendRun->state === 'failed' ? 'badge-danger' : 'badge-secondary')) }}" data-send-state>{{ strtoupper(str_replace('_', ' ', $sendRun->state)) }}</span>
-                                        <div class="progress mt-1" style="height: .7rem" role="progressbar" aria-label="Campaign send progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $sendPercent }}" @if ($canManageVisibleCampaigns && in_array($sendRun->state, ['planned', 'running'], true)) data-campaign-send-progress data-progress-url="{{ route('console.campaigns.send-progress', [$workspace->id, $campaign->id, $sendRun->id]) }}" @endif>
+                                        <div class="progress campaign-progress-track" role="progressbar" aria-label="Campaign send progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $sendPercent }}" @if ($canManageVisibleCampaigns && in_array($sendRun->state, ['planned', 'running'], true)) data-campaign-send-progress data-progress-url="{{ route('console.campaigns.send-progress', [$workspace->id, $campaign->id, $sendRun->id]) }}" @endif>
                                             <div class="progress-bar {{ $sendRun->state === 'needs_review' ? 'bg-warning' : ($sendRun->state === 'failed' ? 'bg-danger' : '') }}" style="width: {{ $sendPercent }}%"></div>
                                         </div>
                                         <div class="small text-muted" data-send-summary>{{ $sendProcessed }} / {{ $sendRun->recipient_count }} · {{ $sendRun->accepted_count }} accepted · {{ $sendRun->rejected_count }} rejected · {{ $sendRun->suppressed_count }} suppressed · {{ $sendRun->uncertain_count }} uncertain</div>
@@ -896,7 +896,8 @@
         .campaign-register-test-link:hover { color: var(--co-purple-bright); text-decoration: none; }
         .campaign-register-page .alert { border-radius: 11px; }
         .campaign-register-table { font-size: .8rem; min-width: 1080px; }
-        .campaign-register-table-wrap { overflow: auto; border: 1px solid var(--co-border); border-radius: 13px; background: var(--co-surface); box-shadow: var(--co-shadow); scrollbar-color: var(--co-border-strong) transparent; }
+        .campaign-register-table-wrap { overflow: auto; border: 1px solid var(--co-border); border-radius: 13px; background: var(--co-surface); box-shadow: var(--co-shadow); scrollbar-color: var(--co-border-strong) transparent; scrollbar-width: thin; }
+        .campaign-register-table-wrap:focus-visible { outline: 3px solid color-mix(in srgb, var(--co-purple) 38%, transparent); outline-offset: 3px; }
         .campaign-register-table { margin: 0; border-collapse: separate; border-spacing: 0; color: var(--co-ink); font-size: 10px; }
         .campaign-register-table th { position: sticky; top: 0; z-index: 2; padding: 11px 9px; border-top: 0; border-bottom: 1px solid var(--co-border); color: var(--co-muted); background: var(--co-surface-muted); font-size: 8px; font-weight: 800; letter-spacing: .07em; white-space: nowrap; }
         .campaign-register-table td { padding: 10px 9px; border-top: 1px solid color-mix(in srgb, var(--co-border) 76%, transparent); color: var(--co-ink); vertical-align: middle; }
@@ -912,10 +913,10 @@
         .campaign-register-table [data-campaign-column="offer"] { min-width: 220px; max-width: 300px; line-height: 1.4; }
         .campaign-register-table [data-campaign-column="campaign"] a { color: var(--co-purple); font-size: 10px; font-weight: 800; }
         .campaign-register-table [data-campaign-column="campaign"] .small { display: block; max-width: 170px; margin-top: 3px; color: var(--co-muted) !important; font-size: 9px; line-height: 1.4; }
-        .campaign-register-table [data-campaign-column="actions"] { min-width: 142px; }
-        .campaign-register-row-actions { display: grid; grid-template-columns: repeat(4, 30px); gap: 4px; justify-content: start; width: max-content; max-width: 100%; }
-        .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action { display: inline-flex; align-items: center; justify-content: center; width: 34px; min-width: 34px; height: 34px; min-height: 34px; margin: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--co-purple) 24%, var(--co-border)); border-radius: 9px; color: var(--co-purple); background: linear-gradient(145deg, color-mix(in srgb, var(--co-purple) 13%, var(--co-surface)), color-mix(in srgb, var(--co-blue) 9%, var(--co-surface))); box-shadow: 0 2px 6px color-mix(in srgb, var(--co-purple) 12%, transparent); cursor: pointer; text-decoration: none; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease, background .16s ease; }
-        .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action i { color: currentColor; font-size: 14px; line-height: 1; }
+        .campaign-register-table [data-campaign-column="actions"] { min-width: 136px; }
+        .campaign-register-row-actions { display: grid; grid-template-columns: repeat(4, 30px); gap: 3px; justify-content: start; width: max-content; max-width: 100%; }
+        .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action { display: inline-flex; align-items: center; justify-content: center; width: 30px; min-width: 30px; height: 30px; min-height: 30px; margin: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--co-purple) 24%, var(--co-border)); border-radius: 8px; color: var(--co-purple); background: linear-gradient(145deg, color-mix(in srgb, var(--co-purple) 13%, var(--co-surface)), color-mix(in srgb, var(--co-blue) 9%, var(--co-surface))); box-shadow: 0 2px 6px color-mix(in srgb, var(--co-purple) 12%, transparent); cursor: pointer; text-decoration: none; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease, background .16s ease; }
+        .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action i { color: currentColor; font-size: 13px; line-height: 1; }
         .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action:hover:not(:disabled) { border-color: color-mix(in srgb, var(--co-purple) 54%, var(--co-border)); color: var(--co-purple-bright); background: linear-gradient(145deg, color-mix(in srgb, var(--co-purple) 22%, var(--co-surface)), color-mix(in srgb, var(--co-blue) 16%, var(--co-surface))); box-shadow: 0 4px 10px color-mix(in srgb, var(--co-purple) 20%, transparent); transform: translateY(-1px); }
         .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action:focus-visible { outline: 3px solid color-mix(in srgb, var(--co-purple) 32%, transparent); outline-offset: 2px; }
         .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action:disabled { cursor: not-allowed; opacity: .48; box-shadow: none; }
@@ -1209,8 +1210,8 @@
             .campaign-register-page .campaign-send-cell .campaign-send-pause:hover,
             .campaign-register-page .campaign-send-cell .campaign-send-resume:hover { transform: none; }
         }
-        .campaign-register-table [data-campaign-column="send"],
-        .campaign-register-table [data-campaign-column="progress"] { min-width: 160px; }
+        .campaign-register-table [data-campaign-column="send"] { min-width: 160px; }
+        .campaign-register-table [data-campaign-column="progress"] { width: 300px; min-width: 240px; max-width: 340px; white-space: normal; }
         .campaign-register-table th[data-campaign-column="send"],
         .campaign-register-table td[data-campaign-column="send"] { position: sticky; right: 0; z-index: 1; background: var(--co-surface); box-shadow: -8px 0 12px color-mix(in srgb, var(--co-ink) 6%, transparent); }
         .campaign-register-table th[data-campaign-column="send"] { z-index: 3; background: var(--co-surface-muted); }
@@ -1222,8 +1223,10 @@
         .campaign-register-table .badge-warning { color: #a65d00; background: #fff2d8; }
         .campaign-register-table .badge-success { color: #08784e; background: #def8ec; }
         .campaign-register-table .badge-danger { color: #b52c49; background: #ffe5eb; }
-        .campaign-register-table .progress { overflow: hidden; border-radius: 20px; background: var(--co-surface-muted); }
+        .campaign-register-table .campaign-progress-track { width: min(100%, 17rem); max-width: 100%; height: 4px; margin: 5px 0 4px; overflow: hidden; border-radius: 20px; background: var(--co-surface-muted); }
         .campaign-register-table .progress-bar { background: linear-gradient(90deg, var(--co-blue), var(--co-purple-bright)); }
+        .campaign-register-table [data-campaign-column="progress"] .small { line-height: 1.4; }
+        .campaign-register-table [data-campaign-column="progress"] .text-danger { overflow-wrap: anywhere; }
         .campaign-register-scroll-note { display: none; margin: 9px 2px 0; color: var(--co-subtle); font-size: 9px; }
         .campaign-statistics-dropdown { padding: 12px; border: 1px solid var(--co-border); border-top: 0; color: var(--co-ink); background: var(--co-surface-muted); }
         .campaign-statistics-table { font-size: .78rem; margin-bottom: 0; table-layout: fixed; width: 100%; }
@@ -1445,6 +1448,7 @@
             body.command-os-shell .campaign-register-page-header { flex-wrap: wrap; }
             .campaign-register-page .block-options { flex: 1 1 100%; justify-content: flex-start; }
             .campaign-availability-controls { flex-wrap: wrap; justify-content: flex-start; }
+            .campaign-register-scroll-note { display: flex; align-items: center; gap: 6px; }
         }
         @media (max-width: 767.98px) {
             body.command-os-shell .campaign-register-page-header { align-items: flex-start; flex-direction: column; padding: 14px; }
@@ -1462,7 +1466,8 @@
             .campaign-register-filters .campaign-search-control { flex: 1 1 calc(100% - 46px); min-width: 0; }
             .campaign-register-filters input[type="search"] { width: 100%; }
             .campaign-register-test-link { flex: 1 1 100%; justify-content: center; }
-            .campaign-register-scroll-note { display: flex; align-items: center; gap: 6px; }
+            .campaign-register-page .campaign-register-row-actions { grid-template-columns: repeat(4, 34px); gap: 4px; }
+            .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action { width: 34px; min-width: 34px; height: 34px; min-height: 34px; }
         }
         @media (max-width: 767.98px) {
             .campaign-register-table th,

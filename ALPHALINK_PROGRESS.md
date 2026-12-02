@@ -611,3 +611,5 @@ In an internal Docker network, the reviewed PMTA 4.5r11 binary sent synthetic ma
 ## Dormant CS attempt ledger — E-CS-13 — 2026-12-02
 
 Added a workspace-scoped CS attempt record and service for reservation, single outbound claim, observed SMTP outcome and non-replayable uncertain state. This is not connected to Global Tests, PMTA, Cloud Shell or a sending path. PHP 8.5.12 synthetic ledger/Global Tests/account suites pass 38 / 268. It cannot stop PMTA queue retries observed in E-CS-12; A2 remains BLOCKED and live transport stays disabled.
+
+E-CS-13 code revision `24a8380ea4f46fee9165ea915b2e01f2c9e1f2a4` was pushed and deployed to the confirmed AlphaLink host. Read-only follow-up found matching release, migration Ran, local `/up` 200, four services active, backup readable, maintenance off and CS live flag false. No live PMTA host or Cloud Shell transport was touched.

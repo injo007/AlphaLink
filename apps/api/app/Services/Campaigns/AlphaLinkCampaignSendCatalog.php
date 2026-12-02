@@ -1163,7 +1163,7 @@ class AlphaLinkCampaignSendCatalog
         $ipsById = $allIpIds === []
             ? collect()
             : ManagedServerIp::query()
-                ->with(['domain:id,domain', 'server:id,name,ip_address'])
+                ->with(['domain:id,name', 'server:id,name,ip_address'])
                 ->where('workspace_id', $workspace->getKey())
                 ->whereIn('id', $allIpIds)
                 ->get(['id', 'managed_server_id', 'sending_domain_id', 'ip', 'dns', 'type'])
@@ -1172,7 +1172,7 @@ class AlphaLinkCampaignSendCatalog
         $mtasById = $numericIds === []
             ? collect()
             : ManagedServerMta::query()
-                ->with(['server:id,name,ip_address', 'serverIp.domain:id,domain'])
+                ->with(['server:id,name,ip_address', 'serverIp.domain:id,name'])
                 ->where('workspace_id', $workspace->getKey())
                 ->whereIn('id', $numericIds)
                 ->get(['id', 'managed_server_id', 'managed_server_ip_id', 'type', 'name', 'username', 'domain', 'ip'])
@@ -1203,7 +1203,7 @@ class AlphaLinkCampaignSendCatalog
                     $cfg = $pmtaSmtpConfigs->get((int) substr($id, 10));
                     if ($cfg) {
                         $linkedIp = $ipsById->get((int) $cfg->managed_server_ip_id);
-                        $domain = trim((string) ($linkedIp?->domain?->domain ?? $linkedIp?->dns ?? ''));
+                        $domain = trim((string) ($linkedIp?->domain?->name ?? $linkedIp?->dns ?? ''));
                         if ($domain !== '') {
                             $domains[] = $domain;
                         }
@@ -1231,7 +1231,7 @@ class AlphaLinkCampaignSendCatalog
                         ];
                     }
                 } elseif (in_array($routeOption, ['vmta', 'smtp'], true) && ctype_digit($id) && ($mta = $mtasById->get((int) $id))) {
-                    $domain = trim((string) ($mta->domain ?: ($mta->serverIp?->domain?->domain ?? $mta->serverIp?->dns ?? '')));
+                    $domain = trim((string) ($mta->domain ?: ($mta->serverIp?->domain?->name ?? $mta->serverIp?->dns ?? '')));
                     if ($domain !== '') {
                         $domains[] = $domain;
                     }
@@ -1243,7 +1243,7 @@ class AlphaLinkCampaignSendCatalog
                         'label' => (string) ($mta->username ?: $mta->name),
                     ];
                 } elseif (ctype_digit($id) && ($ip = $ipsById->get((int) $id))) {
-                    $domain = trim((string) ($ip->domain?->domain ?? $ip->dns ?? ''));
+                    $domain = trim((string) ($ip->domain?->name ?? $ip->dns ?? ''));
                     if ($domain !== '') {
                         $domains[] = $domain;
                     }

@@ -149,7 +149,7 @@ class CloudShellDirectTestSender
     }
 
     /** @return array{ssh: SSH2, ssh_host: string, ssh_port: int, ssh_username: string, access_token: string, public_key: string} */
-    protected function openSshSession(WorkspaceCloudShellAccount $account): array
+    public function openSshSession(WorkspaceCloudShellAccount $account): array
     {
         $accessToken = $this->accountService->refreshIfNeeded($account);
         $env = $this->ensureEnvironmentRunning($accessToken);
@@ -244,7 +244,7 @@ class CloudShellDirectTestSender
         }
     }
 
-    protected function removePublicKey(string $accessToken, string $publicKey): void
+    public function removePublicKey(string $accessToken, string $publicKey): void
     {
         try {
             $endpoint = (string) config('cloud-shell.environment_endpoint').':removePublicKey';
@@ -340,7 +340,7 @@ class CloudShellDirectTestSender
     }
 
     /** @return array<string, mixed> */
-    protected function dispatchViaCloudShellSsh(SSH2 $ssh, string $envelopeFrom, string $recipient, string $rawMessage): array
+    public function dispatchViaCloudShellSsh(SSH2 $ssh, string $envelopeFrom, string $recipient, string $rawMessage): array
     {
         $payload = json_encode([
             'envelope_from' => $envelopeFrom,

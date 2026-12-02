@@ -728,6 +728,22 @@ class AlphaLinkCampaignSendCatalog
         $normalizedServerIds = array_values(array_unique(array_map('strval', $serverIds)));
         $normalizedIpIds = array_values(array_unique(array_map('strval', $ipIds)));
 
+        if ($route === 'cloud_shell') {
+            if (! config('cloud-shell.direct_send_enabled', false)) {
+                throw ValidationException::withMessages(['send_setup.route_option' => 'Cloud Shell sending is disabled in this environment.']);
+            }
+            if ($normalizedIpIds === [] || ! $this->containsAllIds($options['cloud_shell_accounts'] ?? [], $normalizedIpIds)) {
+                throw ValidationException::withMessages(['send_setup.ip_ids' => 'Choose at least one authorized Cloud Shell account before saving.']);
+            }
+
+            return [
+                'route_option' => $route,
+                'ip_type' => $ipType,
+                'server_ids' => [],
+                'ip_ids' => $normalizedIpIds,
+            ];
+        }
+
         if (! $this->containsAllIds($options['servers'], $normalizedServerIds)) {
             throw ValidationException::withMessages(['send_setup.server_ids' => 'Choose active installed servers available to this user.']);
         }
@@ -768,6 +784,22 @@ class AlphaLinkCampaignSendCatalog
         ]);
         $normalizedServerIds = array_values(array_unique(array_map('strval', $serverIds)));
         $normalizedIpIds = array_values(array_unique(array_map('strval', $ipIds)));
+
+        if ($route === 'cloud_shell') {
+            if (! config('cloud-shell.direct_send_enabled', false)) {
+                throw ValidationException::withMessages(['send_setup.route_option' => 'Cloud Shell sending is disabled in this environment.']);
+            }
+            if ($normalizedIpIds === [] || ! $this->containsAllIds($options['cloud_shell_accounts'] ?? [], $normalizedIpIds)) {
+                throw ValidationException::withMessages(['send_setup.ip_ids' => 'Choose at least one authorized Cloud Shell account before saving.']);
+            }
+
+            return [
+                'route_option' => $route,
+                'ip_type' => $ipType,
+                'server_ids' => [],
+                'ip_ids' => $normalizedIpIds,
+            ];
+        }
 
         if (! $this->containsAllIds($options['servers'], $normalizedServerIds)) {
             throw ValidationException::withMessages(['send_setup.server_ids' => 'Choose active installed servers available to this user.']);
@@ -835,14 +867,24 @@ class AlphaLinkCampaignSendCatalog
             }
         }
         $selectedListIds = array_values(array_unique($selectedListIds));
-        $selectedServerIds = array_map('strval', $selection['server_ids']);
-        $selectedIpIds = array_map('strval', $selection['ip_ids']);
+        $selectedServerIds = array_map('strval', $selection['server_ids'] ?? []);
+        $selectedIpIds = array_map('strval', $selection['ip_ids'] ?? []);
 
-        if (! $this->containsAllIds($options['servers'], $selectedServerIds)) {
-            throw ValidationException::withMessages(['send_setup.server_ids' => 'One or more selected servers are not active, installed, or assigned to this user.']);
-        }
-        if (! $this->containsAllIds($options['ips'], $selectedIpIds)) {
-            throw ValidationException::withMessages(['send_setup.ip_ids' => 'One or more selected IPs or MTAs are inactive, outside the selected servers, or unavailable to this user.']);
+        if (($selection['route_option'] ?? '') === 'cloud_shell') {
+            if (! config('cloud-shell.direct_send_enabled', false)) {
+                throw ValidationException::withMessages(['send_setup.route_option' => 'Cloud Shell sending is disabled in this environment.']);
+            }
+            if ($selectedIpIds === [] || ! $this->containsAllIds($options['cloud_shell_accounts'] ?? [], $selectedIpIds)) {
+                throw ValidationException::withMessages(['send_setup.ip_ids' => 'Select at least one authorized Cloud Shell account.']);
+            }
+            $selectedServerIds = [];
+        } else {
+            if (! $this->containsAllIds($options['servers'], $selectedServerIds)) {
+                throw ValidationException::withMessages(['send_setup.server_ids' => 'One or more selected servers are not active, installed, or assigned to this user.']);
+            }
+            if (! $this->containsAllIds($options['ips'], $selectedIpIds)) {
+                throw ValidationException::withMessages(['send_setup.ip_ids' => 'One or more selected IPs or MTAs are inactive, outside the selected servers, or unavailable to this user.']);
+            }
         }
 
         $selectedDomain = trim((string) ($selection['domain'] ?? ''));

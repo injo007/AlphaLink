@@ -1494,9 +1494,9 @@
                                         <option value="vmta" @selected($setup['route_option'] === 'vmta')>VMTA</option>
                                         <option value="smtp" @selected($setup['route_option'] === 'smtp')>SMTP</option>
                                         <option value="domain" @selected($setup['route_option'] === 'domain')>DOMAIN</option>
-                                        <option value="cloud_shell" disabled>CS (verification pending)</option>
+                                        <option value="cloud_shell" @selected($setup['route_option'] === 'cloud_shell')>CS (Cloud Shell Direct)</option>
                                     </select>
-                                    <small class="form-text text-muted">CS is unavailable for campaign and scheduled delivery. Use Global Tests for operator-initiated CS testing; live delivery is blocked pending verification.</small>
+                                    <small class="form-text text-muted">CS sends directly through your authorized Google Cloud Shell accounts (bypasses PMTA).</small>
                                 </div>
                                 <div class="form-group col-sm-6 col-md-2">
                                     <label for="send-ip-type"><i class="fas fa-shield-alt campaign-field-icon" aria-hidden="true"></i>Type IP:</label>
@@ -1511,7 +1511,7 @@
                                         <button type="button" class="btn btn-link btn-sm p-0" id="campaign-servers-reload" title="Reload servers and IPs" aria-label="Reload servers and IPs"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                                         <button type="button" class="btn btn-link btn-sm p-0" id="campaign-servers-search" title="Search servers" aria-label="Search servers"><i class="fas fa-search" aria-hidden="true"></i></button>
                                     </label>
-                                    <select id="send-servers" name="send_setup[server_ids][]" class="form-control selectpicker" data-live-search="true" data-actions-box="true" data-size="6" data-selected-text-format="count > 3" title="Select Servers" multiple required>
+                                    <select id="send-servers" name="send_setup[server_ids][]" class="form-control selectpicker" data-live-search="true" data-actions-box="true" data-size="6" data-selected-text-format="count > 3" title="Select Servers" multiple>
                                         @foreach ($sendOptions['servers'] as $server)
                                             <option value="{{ $server['id'] }}" data-panel-url="{{ $server['pmta_panel_url'] }}" data-monitor-url="{{ $server['pmta_panel_display_url'] }}" @selected(in_array((string) $server['id'], $setup['server_ids'], true))>{{ $server['name'] }} | {{ $server['ip'] }}</option>
                                         @endforeach
@@ -2914,7 +2914,7 @@
                 offer_country: select('offerCountry').value || 'ALL',
                 isp_id: select('isp').value,
                 country: select('country').value || 'ALL',
-                server_ids: selectedValues(select('servers')),
+                server_ids: select('route').value === 'cloud_shell' ? [] : selectedValues(select('servers')),
                 route: select('route').value || 'ip',
                 ip_type: select('ipType').value || 'all',
             });
@@ -2962,7 +2962,7 @@
                     element.append(option);
                 });
                 if (element.multiple) {
-                    element.required = ['lists', 'servers', 'ips'].includes(key)
+                    element.required = (['lists', 'ips'].includes(key) || (key === 'servers' && select('route').value !== 'cloud_shell'))
                         && !document.getElementById('campaign-targeting').hidden;
                 } else if (retained === 0) {
                     element.value = '';
@@ -3047,14 +3047,19 @@
                 fill('servers', data.servers, (item) => item.id, (item) => `${item.name} | ${item.ip}`, current.server_ids, 'Select Servers');
                 refreshCampaignDomainOptions(data.campaign_domains);
                 syncRouteChoiceLabels();
-                const routeChoiceLabel = selectedRoute === 'smtp'
+                const routeChoices = selectedRoute === 'cloud_shell'
+                    ? (data.cloud_shell_accounts || [])
+                    : (data.ips || []);
+                const routeChoiceLabel = selectedRoute === 'cloud_shell'
+                    ? (item) => `${item.email} | ${item.environment_state || 'unknown'}`
+                    : selectedRoute === 'smtp'
                     ? (item) => [item.ip, item.username, item.name, item.dns || 'no DNS'].filter((value) => value !== null && value !== undefined && String(value) !== '').join(' | ')
                     : selectedRoute === 'domain'
                         ? (item) => [item.domain, item.ip, item.server_name].filter(Boolean).join(' | ')
                     : selectedRoute === 'vmta'
                         ? (item) => [item.ip, item.dns || 'no DNS', item.name].filter((value) => value !== null && value !== undefined && String(value) !== '').join(' | ')
                         : (item) => `${item.ip} | ${String(item.type).toUpperCase()} | ${item.dns || 'no DNS'}`;
-                fill('ips', data.ips, (item) => item.id, (item) => `${routeChoiceLabel(item)} (server ${item.server_id})`, current.ip_ids, `Select ${routeChoiceNames[selectedRoute] || 'IPs'}`);
+                fill('ips', routeChoices, (item) => item.id, (item) => selectedRoute === 'cloud_shell' ? routeChoiceLabel(item) : `${routeChoiceLabel(item)} (server ${item.server_id})`, current.ip_ids, `Select ${routeChoiceNames[selectedRoute] || 'IPs'}`);
                 renderIpLists();
                 syncCampaignDomainToRoute();
                 renderDomainReadiness(data.domain_routes);

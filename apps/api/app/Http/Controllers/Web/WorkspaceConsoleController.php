@@ -23,6 +23,8 @@ use App\Models\PmtaActionHistory;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCampaignNegative;
+use App\Models\WorkspaceCloudShellAccount;
+use App\Services\CloudShell\CloudShellDirectTestSender;
 use App\Models\WorkspaceCampaignTestAddress;
 use App\Models\WorkspaceOffer;
 use App\Models\WorkspaceOfferAsset;
@@ -1365,7 +1367,7 @@ class WorkspaceConsoleController extends Controller
         if (is_array($sendSetup) && is_array($revisionSetupInput)
             && (array_key_exists('route_option', $revisionSetupInput) || array_key_exists('server_ids', $revisionSetupInput))) {
             $routing = $request->validate([
-                'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain'],
+                'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
                 'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
                 'send_setup.server_ids' => ['required', 'array', 'min:1'],
                 'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],
@@ -1673,11 +1675,11 @@ class WorkspaceConsoleController extends Controller
             'header' => ['required', 'string'],
             'body' => ['nullable', 'string'],
             'domain' => ['nullable', 'string', 'max:253'],
-            'send_setup.server_ids' => ['required', 'array', 'min:1'],
+            'send_setup.server_ids' => [Rule::requiredIf(fn (): bool => $request->input('send_setup.route_option') !== 'cloud_shell'), 'array'],
             'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],
             'send_setup.ip_ids' => ['sometimes', 'array'],
             'send_setup.ip_ids.*' => ['required', 'distinct', $this->campaignRouteChoiceIdRule()],
-            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain'],
+            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
             'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
             'send_setup.send_type' => ['required', Rule::in(CampaignSendTypeCatalog::CAMPAIGN_AND_WARMUP)],
             'send_setup.from_asset_ids' => ['sometimes', 'array'],
@@ -1726,8 +1728,59 @@ class WorkspaceConsoleController extends Controller
                 throw ValidationException::withMessages(['email_test_addresses' => 'Enter a valid email address on each Email Test line.']);
             }
         }
+        if ($data['send_setup']['route_option'] === 'cloud_shell') {
+            $accountIds = array_values(array_map('strval', $data['send_setup']['ip_ids'] ?? []));
+            $accounts = WorkspaceCloudShellAccount::query()
+                ->where('workspace_id', $workspace->getKey())
+                ->where('user_id', $request->user()->getKey())
+                ->where('authorization_status', 'authorized')
+                ->when($accountIds !== [], fn (Builder $query) => $query->whereIn('id', $accountIds))
+                ->get();
+            if ($accounts->isEmpty()) {
+                throw ValidationException::withMessages(['send_setup.ip_ids' => 'Select at least one authorized Cloud Shell account.']);
+            }
+            $csPayload = [
+                'email_test' => $recipients,
+                'return_path' => (string) ($data['return_path'] ?? ''),
+                'placeholders' => $data['send_setup']['placeholder_inputs'] ?? $data['send_setup']['placeholders'] ?? [],
+                'repeat' => 1,
+            ];
+            $csResult = app(CloudShellDirectTestSender::class)->send(
+                $workspace,
+                $request->user(),
+                $csPayload,
+                $accounts,
+                (string) $data['header'],
+                (string) ($data['body'] ?? ''),
+            );
+            $nextFormInput = [
+                ...$request->except(['_token']),
+                'idempotency_key' => (string) Str::uuid(),
+            ];
+            if ($csResult['output'] !== '') {
+                return $this->campaignTestResponse(
+                    $request,
+                    $nextFormInput,
+                    $csResult['output'],
+                    'accepted_by_transport',
+                    (string) $nextFormInput['idempotency_key'],
+                    (string) Str::uuid(),
+                );
+            }
+
+            return $this->campaignTestResponse(
+                $request,
+                $nextFormInput,
+                trim('Could Not Send '.$csResult['error']),
+                'rejected_by_transport',
+                (string) $nextFormInput['idempotency_key'],
+                (string) Str::uuid(),
+                422,
+            );
+        }
+
         $options = $catalog->options($workspace, $request->user(), (string) $workspace->pivot->role, [
-            'server_ids' => array_map('strval', $data['send_setup']['server_ids']),
+            'server_ids' => array_map('strval', $data['send_setup']['server_ids'] ?? []),
             'route' => $data['send_setup']['route_option'],
             'ip_type' => $data['send_setup']['ip_type'],
         ]);
@@ -3180,9 +3233,9 @@ class WorkspaceConsoleController extends Controller
             'send_setup.html_asset_id' => ['nullable', 'integer', 'min:1'],
             'send_setup.order_by' => ['required', 'in:default,asc,desc,random'],
             'send_setup.start_from' => ['required', 'integer', 'min:0'],
-            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain'],
+            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
             'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
-            'send_setup.server_ids' => ['required', 'array', 'min:1'],
+            'send_setup.server_ids' => [Rule::requiredIf(fn (): bool => $request->input('send_setup.route_option') !== 'cloud_shell'), 'array'],
             'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],
             'send_setup.ip_ids' => ['required', 'array', 'min:1'],
             'send_setup.ip_ids.*' => ['required', 'distinct', $this->campaignRouteChoiceIdRule()],
@@ -3231,9 +3284,10 @@ class WorkspaceConsoleController extends Controller
         return static function (string $attribute, mixed $value, \Closure $fail): void {
             $numericId = (is_int($value) || (is_string($value) && ctype_digit($value))) && (int) $value > 0;
             $pmtaSmtpId = is_string($value) && preg_match('/\Apmta-smtp:[1-9][0-9]*\z/', $value) === 1;
+            $uuidId = is_string($value) && Str::isUuid($value);
 
-            if (! $numericId && ! $pmtaSmtpId) {
-                $fail('Choose a valid route from the available IPs, VMTAs, or SMTP accounts.');
+            if (! $numericId && ! $pmtaSmtpId && ! $uuidId) {
+                $fail('Choose a valid route from the available IPs, VMTAs, SMTP, or Cloud Shell accounts.');
             }
         };
     }

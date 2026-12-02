@@ -14,6 +14,7 @@ use App\Services\Campaigns\FinalizeCampaignSendRun;
 use App\Services\Campaigns\PmtaCampaignTestTransport;
 use App\Services\Campaigns\ReclaimExpiredCampaignSendBatch;
 use App\Services\Campaigns\SendRunPacing;
+use App\Services\CloudShell\CloudShellDirectTestSender;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -52,6 +53,7 @@ class ProcessCampaignSendRun implements ShouldQueue
         ReclaimExpiredCampaignSendBatch $reclaimer,
         FinalizeCampaignSendRun $finalizer,
         SendRunPacing $pacing,
+        CloudShellDirectTestSender $cloudShellSender,
     ): void {
         $lock = Cache::lock('campaign-send-run:'.$this->sendRunId, 660);
         if (! $lock->get()) {
@@ -116,6 +118,7 @@ class ProcessCampaignSendRun implements ShouldQueue
 
             $leaseToken = $batch->lease_token;
             $transportByServer = [];
+            $cloudShellSessions = [];
             $claims = $batch->recipientClaims()->where('state', 'claimed')->orderBy('position')->get();
             foreach ($claims as $claim) {
                 $run->refresh();
@@ -157,19 +160,52 @@ class ProcessCampaignSendRun implements ShouldQueue
                         throw new \UnexpectedValueException('The immutable recipient snapshot address is invalid.');
                     }
                     $message = $messageBuilder->build($context, $item, $recipient);
-                    $serverId = (string) $message['server']->getKey();
-                    $attemptServerId = $serverId;
-                    if (! isset($transportByServer[$serverId])) {
-                        $transport = $transportFactory->forServer($message['server'], (int) $context['port']);
-                        $transport->start();
-                        $transportByServer[$serverId] = $transport;
-                    }
+                    if ($context['route'] === 'cloud_shell') {
+                        $account = $message['cloud_shell_account'];
+                        $accountId = (string) $account->getKey();
+                        if (! isset($cloudShellSessions[$accountId])) {
+                            $cloudShellSessions[$accountId] = $cloudShellSender->openSshSession($account);
+                        }
+                        $normalizedHeader = preg_replace("/\r?\n/", "\r\n", $message['header']) ?? $message['header'];
+                        $normalizedBody = preg_replace("/\r?\n/", "\r\n", $message['body']) ?? $message['body'];
+                        $csResult = $cloudShellSender->dispatchViaCloudShellSsh(
+                            $cloudShellSessions[$accountId]['ssh'],
+                            $message['envelope_from'],
+                            $recipient,
+                            $normalizedHeader."\r\n\r\n".$normalizedBody,
+                        );
+                        $smtpCode = $csResult['smtp_code'] ?? null;
+                        $smtpResp = trim((string) ($csResult['smtp_response'] ?? $csResult['error'] ?? ''));
+                        $egressIp = $csResult['egress_ip'] ?? 'unknown';
+                        $mxHost = $csResult['mx_host'] ?? 'unknown';
+                        $response = "Cloud Shell ({$egressIp}) -> {$mxHost}: {$smtpCode} {$smtpResp}";
+                        if (($csResult['ok'] ?? false) === true) {
+                            $outcome = 'accepted';
+                            $transportCode = (string) ($smtpCode ?? '250');
+                        } elseif (is_int($smtpCode) && $smtpCode >= 500 && $smtpCode < 600) {
+                            $outcome = 'rejected';
+                            $transportCode = (string) $smtpCode;
+                            $errorCode = 'SMTP_'.$smtpCode;
+                        } else {
+                            $outcome = 'uncertain';
+                            $transportCode = $smtpCode !== null ? (string) $smtpCode : null;
+                            $errorCode = 'CLOUD_SHELL_DELIVERY_UNCERTAIN';
+                        }
+                    } else {
+                        $serverId = (string) $message['server']->getKey();
+                        $attemptServerId = $serverId;
+                        if (! isset($transportByServer[$serverId])) {
+                            $transport = $transportFactory->forServer($message['server'], (int) $context['port']);
+                            $transport->start();
+                            $transportByServer[$serverId] = $transport;
+                        }
 
-                    $raw = new RawMessage($message['header']."\r\n\r\n".$message['body']);
-                    $envelope = new Envelope(new Address($message['envelope_from']), [new Address($recipient)]);
-                    (new SymfonyMailer($transportByServer[$serverId]))->send($raw, $envelope);
-                    $outcome = 'accepted';
-                    $transportCode = '250';
+                        $raw = new RawMessage($message['header']."\r\n\r\n".$message['body']);
+                        $envelope = new Envelope(new Address($message['envelope_from']), [new Address($recipient)]);
+                        (new SymfonyMailer($transportByServer[$serverId]))->send($raw, $envelope);
+                        $outcome = 'accepted';
+                        $transportCode = '250';
+                    }
                 } catch (Throwable $exception) {
                     $response = $exception->getMessage();
                     if ($exception instanceof UnexpectedResponseException && $exception->getCode() >= 400 && $exception->getCode() <= 599) {
@@ -227,6 +263,13 @@ class ProcessCampaignSendRun implements ShouldQueue
                 } catch (Throwable) {
                 }
             }
+            foreach ($cloudShellSessions as $session) {
+                try {
+                    $session['ssh']->disconnect();
+                } catch (Throwable) {
+                }
+                $cloudShellSender->removePublicKey($session['access_token'], $session['public_key']);
+            }
 
             $run->refresh();
             if (in_array($run->state, ['planned', 'running'], true)) {
@@ -236,7 +279,7 @@ class ProcessCampaignSendRun implements ShouldQueue
                 }
                 $run->refresh();
             }
-            if (in_array($run->state, ['planned', 'running'], true)) {
+            if ($context['route'] !== 'cloud_shell' && in_array($run->state, ['planned', 'running'], true)) {
                 app(CampaignAutoFailoverService::class)->inspectPmtaQueues($run);
                 $run->refresh();
             }

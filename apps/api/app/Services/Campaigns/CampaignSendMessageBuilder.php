@@ -9,6 +9,7 @@ use App\Models\ManagedServerIp;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCampaignNegative;
+use App\Models\WorkspaceCloudShellAccount;
 use App\Models\WorkspaceOfferAsset;
 use App\Services\Infrastructure\AlphaLinkBulkInstallVmtaPlanner;
 use Illuminate\Support\Facades\Storage;
@@ -48,54 +49,77 @@ class CampaignSendMessageBuilder
         $ipType = (string) ($setup['ip_type'] ?? '');
         $serverIds = array_values(array_map('strval', (array) ($setup['server_ids'] ?? [])));
         $selectedIds = array_values(array_map('strval', (array) ($setup['ip_ids'] ?? [])));
-        if (! in_array($route, ['ip', 'vmta', 'smtp', 'domain'], true) || ! in_array($ipType, ['all', 'ipv4', 'ipv6'], true)) {
+        if (! in_array($route, ['ip', 'vmta', 'smtp', 'domain', 'cloud_shell'], true) || ! in_array($ipType, ['all', 'ipv4', 'ipv6'], true)) {
             throw ValidationException::withMessages(['send_setup' => 'The saved server route is no longer valid. Edit and save the campaign routing before sending.']);
         }
 
         $validated = $this->catalog->validateRevisionRouting($workspace, $user, $role, $route, $ipType, $serverIds, $selectedIds);
-        $options = $this->catalog->options($workspace, $user, $role, [
-            'server_ids' => $validated['server_ids'],
-            'route' => $route,
-            'ip_type' => $ipType,
-        ]);
-        $serversById = $workspace->managedServers()
-            ->whereIn('id', $validated['server_ids'])
-            ->where('is_active', true)
-            ->where('is_installed', true)
-            ->get()
-            ->keyBy(fn (ManagedServer $server): string => (string) $server->getKey());
-        $servers = collect($validated['server_ids'])
-            ->map(fn (string $id): ?ManagedServer => $serversById->get($id))
-            ->filter()
-            ->values();
-        if ($servers->count() !== count($validated['server_ids'])) {
-            throw ValidationException::withMessages(['send_setup.server_ids' => 'A selected server is no longer active and installed.']);
-        }
-
-        $choices = collect($options['ips'] ?? [])
-            ->filter(fn (array|object $choice): bool => in_array((string) data_get($choice, 'id'), $validated['ip_ids'], true))
-            ->map(fn (array|object $choice): array => (array) $choice)
-            ->values();
-
-        $disabledDomains = array_values(array_unique(array_filter(array_map('strtolower', (array) data_get($run->execution_options, 'disabled_domains', [])))));
-        if (! empty($disabledDomains)) {
-            $healthyChoices = $choices->reject(function (array $choice) use ($disabledDomains): bool {
-                $d = strtolower(trim((string) ($choice['vmta_domain'] ?? $choice['dns'] ?? '')));
-
-                return $d !== '' && in_array($d, $disabledDomains, true);
-            })->values();
-
-            if ($healthyChoices->isNotEmpty()) {
-                $choices = $healthyChoices;
+        if ($route === 'cloud_shell') {
+            $accounts = WorkspaceCloudShellAccount::query()
+                ->where('workspace_id', $workspace->getKey())
+                ->where('user_id', $user->getKey())
+                ->where('authorization_status', 'authorized')
+                ->whereIn('id', $validated['ip_ids'])
+                ->orderBy('email')
+                ->get()
+                ->values();
+            if ($accounts->isEmpty()) {
+                throw ValidationException::withMessages(['send_setup.ip_ids' => 'Select at least one authorized Cloud Shell account before sending.']);
             }
-        }
+            $servers = collect();
+            $choicesByServer = collect();
+            $port = 0;
+        } else {
+            $accounts = collect();
+            $options = $this->catalog->options($workspace, $user, $role, [
+                'server_ids' => $validated['server_ids'],
+                'route' => $route,
+                'ip_type' => $ipType,
+            ]);
+            $serversById = $workspace->managedServers()
+                ->whereIn('id', $validated['server_ids'])
+                ->where('is_active', true)
+                ->where('is_installed', true)
+                ->get()
+                ->keyBy(fn (ManagedServer $server): string => (string) $server->getKey());
+            $servers = collect($validated['server_ids'])
+                ->map(fn (string $id): ?ManagedServer => $serversById->get($id))
+                ->filter()
+                ->values();
+            if ($servers->count() !== count($validated['server_ids'])) {
+                throw ValidationException::withMessages(['send_setup.server_ids' => 'A selected server is no longer active and installed.']);
+            }
 
-        $choicesByServer = $choices->groupBy(fn (array $choice): string => (string) ($choice['server_id'] ?? ''));
-        if (empty($disabledDomains)) {
-            foreach ($servers as $server) {
-                if ($choicesByServer->get((string) $server->getKey(), collect())->isEmpty()) {
-                    throw ValidationException::withMessages(['send_setup.ip_ids' => 'Every selected server must have at least one selected IP or SMTP route.']);
+            $choices = collect($options['ips'] ?? [])
+                ->filter(fn (array|object $choice): bool => in_array((string) data_get($choice, 'id'), $validated['ip_ids'], true))
+                ->map(fn (array|object $choice): array => (array) $choice)
+                ->values();
+
+            $disabledDomains = array_values(array_unique(array_filter(array_map('strtolower', (array) data_get($run->execution_options, 'disabled_domains', [])))));
+            if (! empty($disabledDomains)) {
+                $healthyChoices = $choices->reject(function (array $choice) use ($disabledDomains): bool {
+                    $d = strtolower(trim((string) ($choice['vmta_domain'] ?? $choice['dns'] ?? '')));
+
+                    return $d !== '' && in_array($d, $disabledDomains, true);
+                })->values();
+
+                if ($healthyChoices->isNotEmpty()) {
+                    $choices = $healthyChoices;
                 }
+            }
+
+            $choicesByServer = $choices->groupBy(fn (array $choice): string => (string) ($choice['server_id'] ?? ''));
+            if (empty($disabledDomains)) {
+                foreach ($servers as $server) {
+                    if ($choicesByServer->get((string) $server->getKey(), collect())->isEmpty()) {
+                        throw ValidationException::withMessages(['send_setup.ip_ids' => 'Every selected server must have at least one selected IP or SMTP route.']);
+                    }
+                }
+            }
+            $configuredPort = $workspace->infrastructureSettings?->pmta_port ?? config('infrastructure.pmta_port');
+            $port = filter_var($configuredPort, FILTER_VALIDATE_INT);
+            if ($port === false || $port < 1 || $port > 65535) {
+                throw ValidationException::withMessages(['pmta_port' => 'Configure a valid PMTA SMTP listener port before sending.']);
             }
         }
 
@@ -118,12 +142,6 @@ class CampaignSendMessageBuilder
         $negativePath = $negative && Storage::disk('local')->exists($negative->path)
             ? Storage::disk('local')->path($negative->path)
             : '';
-        $configuredPort = $workspace->infrastructureSettings?->pmta_port ?? config('infrastructure.pmta_port');
-        $port = filter_var($configuredPort, FILTER_VALIDATE_INT);
-        if ($port === false || $port < 1 || $port > 65535) {
-            throw ValidationException::withMessages(['pmta_port' => 'Configure a valid PMTA SMTP listener port before sending.']);
-        }
-
         $domainFallback = trim((string) ($setup['domain'] ?? ''));
         $context = [
             'run' => $run,
@@ -136,6 +154,7 @@ class CampaignSendMessageBuilder
             'route' => $route,
             'port' => (int) $port,
             'servers' => $servers,
+            'cloud_shell_accounts' => $accounts,
             'choices_by_server' => $choicesByServer,
             'from_assets' => $fromAssets,
             'subject_assets' => $subjectAssets,
@@ -154,9 +173,13 @@ class CampaignSendMessageBuilder
         return $context;
     }
 
-    /** @return array{server: ManagedServer, header: string, body: string, envelope_from: string, recipient: string, route: array<string, mixed>, unsubscribe_url: string} */
+    /** @return array{server: ?ManagedServer, cloud_shell_account?: WorkspaceCloudShellAccount, header: string, body: string, envelope_from: string, recipient: string, route: array<string, mixed>, unsubscribe_url: string, domain: string} */
     public function build(array $context, CampaignRecipientSnapshotItem $item, string $recipient): array
     {
+        if ($context['route'] === 'cloud_shell') {
+            return $this->buildCloudShell($context, $item, $recipient);
+        }
+
         $position = (int) $item->position;
         $servers = $context['servers'];
         $serverIndex = ($position - 1) % $servers->count();
@@ -347,6 +370,17 @@ class CampaignSendMessageBuilder
         if (filter_var($address, FILTER_VALIDATE_EMAIL) === false) {
             throw ValidationException::withMessages(['recipient_snapshot' => 'The saved recipient address is missing or invalid. Rebuild the recipient snapshot before sending.']);
         }
+        if ($context['route'] === 'cloud_shell') {
+            foreach ($context['cloud_shell_accounts'] as $index => $account) {
+                $position = (int) $run->start_position + $index;
+                $probeItem = clone $firstItem;
+                $probeItem->setAttribute('position', $position);
+                $this->build($context, $probeItem, $address);
+            }
+
+            return $context;
+        }
+
         foreach ($context['servers'] as $index => $server) {
             $position = (int) $run->start_position + $index;
             $probeItem = clone $firstItem;
@@ -355,6 +389,109 @@ class CampaignSendMessageBuilder
         }
 
         return $context;
+    }
+
+    /** @return array{server: null, cloud_shell_account: WorkspaceCloudShellAccount, header: string, body: string, envelope_from: string, recipient: string, route: array<string, mixed>, unsubscribe_url: string, domain: string} */
+    private function buildCloudShell(array $context, CampaignRecipientSnapshotItem $item, string $recipient): array
+    {
+        $position = (int) $item->position;
+        $accounts = $context['cloud_shell_accounts'];
+        /** @var WorkspaceCloudShellAccount $account */
+        $account = $accounts->get(($position - 1) % $accounts->count());
+        $domain = substr(strrchr($account->email, '@') ?: '@cloudshell.local', 1);
+
+        $from = $context['from_assets'] === [] ? ['id' => 0, 'value' => ''] : $context['from_assets'][($position - 1) % count($context['from_assets'])];
+        $subject = $context['subject_assets'] === [] ? ['id' => 0, 'value' => ''] : $context['subject_assets'][($position - 1) % count($context['subject_assets'])];
+        $choice = ['id' => (string) $account->getKey(), 'email' => $account->email];
+        $token = $this->campaignToken($context, $item, $choice, $from, $subject);
+
+        $expiration = now()->addYears(10);
+        $unsubscribeParameters = ['campaign' => $context['campaign']->getKey(), 'item' => $item->getKey()];
+        $trackingParameters = [
+            ...$unsubscribeParameters,
+            'token' => $token,
+            'isp_id' => $context['setup']['isp_id'] ?? null,
+            'server_id' => null,
+            'ip_id' => null,
+            'domain_id' => null,
+            'from_id' => $from['id'] ?? null,
+            'subject_id' => $subject['id'] ?? null,
+            'creative_id' => $context['setup']['creative_asset_id'] ?? null,
+        ];
+        $unsubscribeUrl = $this->redirectUrlPolicy->signedApplicationCampaignUrl('public.campaign-unsubscribe', $expiration, $unsubscribeParameters);
+        $clickUrl = $this->redirectUrlPolicy->signedApplicationCampaignUrl('public.campaign-click', $expiration, $trackingParameters);
+        $openUrl = $this->redirectUrlPolicy->signedApplicationCampaignUrl('public.campaign-open', $expiration, $trackingParameters);
+
+        $tags = [
+            'server' => 'cloud-shell',
+            'main_domain' => $domain,
+            'ip' => 'cloud-shell',
+            'domain' => $domain,
+            'domain_https' => false,
+            'rdns' => 'cloud-shell',
+            'idi' => '0',
+            'idd' => '0',
+            'ids' => (string) $account->getKey(),
+            'ide' => (string) $item->contact_id,
+            'to' => $recipient,
+            'name' => explode('@', $recipient)[0],
+            'from' => (string) $from['value'],
+            'subject' => (string) $subject['value'],
+            'date' => now()->toRfc2822String(),
+            'negative' => $context['negative_path'],
+            'token' => $token,
+            'boundary' => Str::random(30),
+            'reply' => $unsubscribeUrl,
+            'click_url' => $clickUrl,
+            'open_url' => $openUrl,
+            'url' => $clickUrl,
+            'unsub' => $unsubscribeUrl,
+            'unsubscribe' => $unsubscribeUrl,
+            'optout' => $unsubscribeUrl,
+            'textarea' => '',
+            'smtp' => $account->email,
+            'smtp_name' => $account->email,
+            'tag' => '',
+        ];
+        $cache = [];
+        $header = $this->tagRenderer->render($context['header_template'], $tags, $context['placeholder_rows'], $position - 1, $cache);
+        $body = $this->tagRenderer->render($context['body_template'], $tags, $context['placeholder_rows'], $position - 1, $cache);
+        $returnPath = $this->tagRenderer->render($context['return_path'], $tags, $context['placeholder_rows'], $position - 1, $cache);
+        $profile = ['first_name' => $item->recipient_first_name, 'last_name' => $item->recipient_last_name];
+        $htmlBody = preg_match('/^\s*content-type\s*:\s*text\/html/im', $header) === 1;
+        $header = $this->personalizationTags->personalizeSubjectHeader($header, $profile, $recipient);
+        $body = $this->personalizationTags->personalizeBody($body, $profile, $recipient, $htmlBody);
+        if ($unsubscribeUrl !== '') {
+            $header = $this->setHeader($header, 'List-Unsubscribe', '<'.$unsubscribeUrl.'>');
+            $header = $this->setHeader($header, 'List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
+            $contentType = collect(preg_split('/\r\n|\r|\n/', $header) ?: [])
+                ->first(fn (string $line): bool => preg_match('/^\s*content-type\s*:\s*text\/html/i', $line) === 1);
+            $body = $this->appendUnsubscribe($body, $unsubscribeUrl, $contentType !== null);
+        }
+
+        $header = preg_replace("/(\r?\n){2,}/", "\r\n", trim($header)) ?? trim($header);
+        $fromAddress = $this->headerEmail($header, 'from');
+        $envelopeFrom = trim($returnPath) === '' ? $fromAddress : $this->emailAddress($returnPath);
+        foreach (['From' => $fromAddress, 'Return-Path' => $envelopeFrom] as $label => $address) {
+            if (filter_var($address, FILTER_VALIDATE_EMAIL) === false) {
+                throw ValidationException::withMessages([$label === 'From' ? 'header' : 'return_path' => "The campaign {$label} must resolve to a valid email address."]);
+            }
+        }
+        if (! preg_match('/^\s*to\s*:/im', $header)) {
+            $header = rtrim($header)."\nTo: ".$recipient;
+        }
+
+        return [
+            'server' => null,
+            'cloud_shell_account' => $account,
+            'header' => $header,
+            'body' => $body,
+            'envelope_from' => $envelopeFrom,
+            'recipient' => $recipient,
+            'route' => $choice,
+            'unsubscribe_url' => $unsubscribeUrl,
+            'domain' => $domain,
+        ];
     }
 
     private function campaignToken(array $context, CampaignRecipientSnapshotItem $item, array $choice, array $from, array $subject): string

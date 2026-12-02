@@ -1229,11 +1229,14 @@ class WorkspaceConsoleController extends Controller
             );
         }
 
+        $isAdmin = $request->user()->access_role === User::ACCESS_ROLE_ADMIN
+            || in_array((string) $workspace->pivot->role, ['owner', 'admin'], true);
+
         try {
-            [$clone, $revision] = DB::transaction(function () use ($request, $workspace, $source, $sourceRevision, $name, $idempotencyKey, $requestFingerprint, $content, $contentHash, $sendSetup): array {
+            [$clone, $revision] = DB::transaction(function () use ($request, $workspace, $source, $sourceRevision, $name, $idempotencyKey, $requestFingerprint, $content, $contentHash, $sendSetup, $isAdmin): array {
                 $lockedSource = Campaign::query()
                     ->where('workspace_id', $workspace->getKey())
-                    ->where('created_by', $request->user()->getKey())
+                    ->when(! $isAdmin, fn ($query) => $query->where('created_by', $request->user()->getKey()))
                     ->whereKey($source->getKey())
                     ->lockForUpdate()
                     ->firstOrFail();

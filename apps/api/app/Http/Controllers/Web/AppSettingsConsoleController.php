@@ -4,13 +4,10 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditEvent;
-use App\Models\DomainProvider;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Authorization\WorkspaceAccess;
 use App\Services\Campaigns\CampaignRedirectUrlPolicy;
-use App\Services\Infrastructure\AppFrontendProxyManager;
-use App\Services\Infrastructure\CloudflareDnsApiException;
 use App\Services\Telegram\TelegramAlertService;
 use App\Services\Workspace\WorkspaceBackupService;
 use Illuminate\Contracts\View\View;
@@ -120,51 +117,10 @@ class AppSettingsConsoleController extends Controller
         'allow_all_monitor',
     ];
 
-    public function index(
-        Request $request,
-        string $workspaceId,
-        TelegramAlertService $telegram,
-        AppFrontendProxyManager $frontendProxyManager,
-    ): View {
+    public function index(Request $request, string $workspaceId, TelegramAlertService $telegram): View
+    {
         $workspace = $this->workspaceFor($request->user(), $workspaceId, true);
         $canManageGeneralSettings = in_array($workspace->pivot->role, ['owner', 'admin'], true);
-        $canManageFrontendProxy = $request->user()->isOwner();
-        $frontendProxyHost = strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
-        $frontendProxyProviders = collect();
-        $frontendProxyProviderId = null;
-        $frontendProxyStatus = null;
-        $frontendProxyError = null;
-
-        if ($canManageFrontendProxy) {
-            $frontendProxyProviders = DomainProvider::query()
-                ->with('workspace:id,name')
-                ->where('type', 'cloudflare')
-                ->where('is_active', true)
-                ->orderBy('name')
-                ->get(['id', 'workspace_id', 'name']);
-            $requestedProviderId = old('frontend_proxy_provider_id')
-                ?? $request->query('frontend_proxy_provider_id');
-            if (blank($requestedProviderId) && $frontendProxyProviders->count() === 1) {
-                $requestedProviderId = $frontendProxyProviders->first()->getKey();
-            }
-            $frontendProxyProvider = $frontendProxyProviders->firstWhere('id', (int) $requestedProviderId);
-            $frontendProxyProviderId = $frontendProxyProvider?->getKey();
-
-            if ($frontendProxyProviderId && $frontendProxyHost !== '') {
-                try {
-                    // The dropdown query intentionally selects display fields only; reload the
-                    // selected model so its encrypted API token is available to the API client.
-                    $frontendProxyProvider = DomainProvider::query()->find($frontendProxyProviderId);
-                    abort_if($frontendProxyProvider === null, 404);
-                    $frontendProxyStatus = $frontendProxyManager
-                        ->inspect($frontendProxyProvider, $frontendProxyHost)['state'];
-                } catch (CloudflareDnsApiException $exception) {
-                    $frontendProxyError = $exception->getMessage();
-                } catch (\Throwable) {
-                    $frontendProxyError = 'Could not read the frontend proxy status from Cloudflare.';
-                }
-            }
-        }
         $genericSettings = $workspace->appSettings?->settings ?? [];
         $infrastructureSettings = $workspace->infrastructureSettings;
         $configured = config('infrastructure.bulk_install_settings', []);
@@ -239,71 +195,7 @@ class AppSettingsConsoleController extends Controller
 
         $telegramConfig = $telegram->getConfigForWorkspace($workspace);
 
-        return view('console.app-settings.index', compact(
-            'workspace',
-            'settings',
-            'secretConfigured',
-            'secretStored',
-            'canManageGeneralSettings',
-            'canManageFrontendProxy',
-            'frontendProxyHost',
-            'frontendProxyProviders',
-            'frontendProxyProviderId',
-            'frontendProxyStatus',
-            'frontendProxyError',
-            'telegramConfig',
-        ));
-    }
-
-    public function updateFrontendProxy(
-        Request $request,
-        string $workspaceId,
-        AppFrontendProxyManager $frontendProxyManager,
-    ): RedirectResponse {
-        $workspace = $this->workspaceFor($request->user(), $workspaceId, true);
-        abort_unless($request->user()->isOwner(), 403, 'Only the AlphaLink Owner can change the frontend proxy.');
-
-        $validated = $request->validate([
-            'frontend_proxy_provider_id' => ['required', 'integer', 'min:1'],
-            'enabled' => ['required', 'boolean'],
-        ]);
-        $provider = DomainProvider::query()
-            ->whereKey((int) $validated['frontend_proxy_provider_id'])
-            ->where('type', 'cloudflare')
-            ->where('is_active', true)
-            ->firstOrFail();
-        $hostname = strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
-
-        try {
-            $status = $frontendProxyManager->setProxyStatus($provider, $hostname, (bool) $validated['enabled']);
-        } catch (CloudflareDnsApiException $exception) {
-            return back()->withInput()->withErrors(['frontend_proxy' => $exception->getMessage()]);
-        } catch (\Throwable) {
-            return back()->withInput()->withErrors(['frontend_proxy' => 'Cloudflare did not update the frontend proxy.']);
-        }
-
-        AuditEvent::query()->create([
-            'workspace_id' => $workspace->getKey(),
-            'actor_user_id' => $request->user()->getKey(),
-            'action' => 'app.frontend_proxy_updated',
-            'subject_type' => DomainProvider::class,
-            'subject_id' => (string) $provider->getKey(),
-            'request_id' => $request->attributes->get('request_id'),
-            'properties' => [
-                'hostname' => $hostname,
-                'proxied' => (bool) $validated['enabled'],
-                'record_count' => $status['record_count'],
-                'record_types' => $status['record_types'],
-            ],
-            'occurred_at' => now(),
-        ]);
-
-        return redirect()->route('console.app-settings.index', [
-            'workspace' => $workspace->getKey(),
-            'frontend_proxy_provider_id' => $provider->getKey(),
-        ])->with('status', $validated['enabled']
-            ? 'Cloudflare proxy is enabled for the app frontend.'
-            : 'Cloudflare proxy is disabled for the app frontend.');
+        return view('console.app-settings.index', compact('workspace', 'settings', 'secretConfigured', 'secretStored', 'canManageGeneralSettings', 'telegramConfig'));
     }
 
     public function saveTelegramEventRules(Request $request, string $workspaceId, TelegramAlertService $telegram): JsonResponse

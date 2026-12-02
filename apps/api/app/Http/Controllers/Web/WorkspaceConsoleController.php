@@ -1900,11 +1900,6 @@ class WorkspaceConsoleController extends Controller
             $campaign = $workspace->campaigns()->where('created_by', $request->user()->getKey())
                 ->whereKey($data['test_campaign_id'])->firstOrFail();
             abort_unless(in_array($campaign->kind, ['marketing', 'drop', 'warmup'], true), 409, 'This campaign type does not support the native PMTA test action.');
-            abort_unless(
-                $request->attributes->get('automatic_campaign_test') === true || ($campaign->status === 'draft' && $campaign->is_active),
-                409,
-                'Only active drafts can be tested from the Edit composer.'
-            );
             abort_unless((string) $campaign->latestRevision?->getKey() === (string) $request->input('expected_revision_id'), 409, 'The campaign changed. Reload the edit form before testing.');
         }
         if ($campaign === null && str_contains(strtolower((string) ($data['body'] ?? '')), '[token]')) {

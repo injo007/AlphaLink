@@ -845,7 +845,7 @@ class WorkspaceConsoleController extends Controller
             'country' => ['sometimes', 'nullable', 'string', 'max:8'],
             'server_ids' => ['sometimes', 'array'],
             'server_ids.*' => ['required', 'uuid', 'distinct'],
-            'route' => ['sometimes', 'required', 'in:ip,vmta,smtp,domain'],
+            'route' => ['sometimes', 'required', 'in:ip,vmta,smtp,domain,cloud_shell'],
             'ip_type' => ['sometimes', 'required', 'in:all,ipv4,ipv6'],
         ]);
 
@@ -1369,7 +1369,7 @@ class WorkspaceConsoleController extends Controller
             $routing = $request->validate([
                 'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
                 'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
-                'send_setup.server_ids' => ['required', 'array', 'min:1'],
+                'send_setup.server_ids' => [Rule::requiredIf(fn (): bool => $request->input('send_setup.route_option') !== 'cloud_shell'), 'array'],
                 'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],
                 'send_setup.ip_ids' => ['required', 'array', 'min:1'],
                 'send_setup.ip_ids.*' => ['required', 'distinct', $this->campaignRouteChoiceIdRule()],

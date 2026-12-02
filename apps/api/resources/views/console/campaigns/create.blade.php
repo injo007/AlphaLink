@@ -1518,9 +1518,6 @@
                                     </select>
                                 </div>
                             </div>
-                            <div class="alert alert-info py-2 mb-2" role="note">
-                                Cloud Shell (CS) is reserved for operator-initiated tests. <a href="{{ route('console.global-tests.index', $workspace->id) }}">Open Global Tests</a>; campaign and scheduled sends cannot use CS.
-                            </div>
                             <div class="form-group">
                                 <div class="campaign-route-pools-heading">
                                     <div><i class="fas fa-share-alt campaign-field-icon" aria-hidden="true"></i><span>Delivery routes</span><small>Choose the outbound route or accounts for this campaign.</small></div>
@@ -2292,7 +2289,7 @@
             const ipSource = document.getElementById('send-ips');
             const availableIps = document.getElementById('send-ips-available');
             const chosenIps = document.getElementById('send-ips-selected');
-            const routeChoiceNames = {ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', domain: 'Domains'};
+            const routeChoiceNames = {ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', domain: 'Domains', cloud_shell: 'Cloud Shell accounts'};
             const renderDomainReadiness = (records) => {
                 const status = document.getElementById('send-domain-readiness');
                 const pending = (records || []).filter((choice) => choice.verification_pending);

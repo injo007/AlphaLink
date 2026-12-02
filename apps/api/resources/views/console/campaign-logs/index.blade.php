@@ -28,6 +28,11 @@
         .campaign-logs-operator-switch span { color: var(--logs-ink); font-size: .75rem; font-weight: 700; letter-spacing: 0; text-transform: none; }
         .campaign-logs-operator-note { border: 1px solid color-mix(in srgb, var(--co-blue, #4888f4) 25%, var(--logs-border)); border-radius: .6rem; color: var(--logs-ink); font-size: .75rem; margin: .85rem 0 0; padding: .6rem .75rem; background: color-mix(in srgb, var(--co-blue, #4888f4) 7%, var(--logs-surface)); }
         .campaign-logs-field input, .campaign-logs-field select { background: var(--logs-surface); border: 1px solid var(--logs-border); border-radius: .65rem; color: var(--logs-ink); min-height: 2.55rem; padding: .45rem .7rem; transition: border-color .16s ease, box-shadow .16s ease; width: 100%; }
+        .campaign-logs-field .bootstrap-select { width: 100% !important; }
+        .campaign-logs-field .bootstrap-select > .dropdown-toggle { background: var(--logs-surface); border: 1px solid var(--logs-border); border-radius: .65rem; box-shadow: none; color: var(--logs-ink); font-size: .84rem; min-height: 2.55rem; padding: .45rem .7rem; transition: border-color .16s ease, box-shadow .16s ease; }
+        .campaign-logs-field .bootstrap-select > .dropdown-toggle:hover { border-color: color-mix(in srgb, var(--logs-purple) 35%, var(--logs-border)); }
+        .campaign-logs-field .bootstrap-select > .dropdown-toggle:focus,
+        .campaign-logs-field .bootstrap-select.show > .dropdown-toggle { border-color: var(--logs-purple); box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--logs-purple) 17%, transparent); outline: 0 !important; }
         .campaign-logs-field input:hover, .campaign-logs-field select:hover { border-color: color-mix(in srgb, var(--logs-purple) 35%, var(--logs-border)); }
         .campaign-logs-field.operator-filter-toggle .campaign-logs-operator-switch input[type="checkbox"] { appearance: none; background: color-mix(in srgb, var(--logs-muted) 17%, var(--logs-surface)); border: 1px solid var(--logs-border); border-radius: 999px; flex: 0 0 2.15rem; height: 1.2rem; min-height: 1.2rem; width: 2.15rem; }
         .campaign-logs-field.operator-filter-toggle .campaign-logs-operator-switch input[type="checkbox"]:checked { background: var(--logs-purple); border-color: var(--logs-purple); }
@@ -132,6 +137,48 @@
         .campaign-log-config-message pre { background: color-mix(in srgb, var(--co-page, #f4f3fb) 70%, var(--logs-surface, #fff)); border: 1px solid var(--logs-border, #e1def4); border-radius: .55rem; color: var(--logs-ink, #1e214d); font-family: var(--font-mono, ui-monospace, monospace); font-size: .72rem; line-height: 1.5; margin: 0; max-height: 15rem; overflow: auto; padding: .7rem; white-space: pre-wrap; overflow-wrap: anywhere; }
         .campaign-log-modal-loading, .campaign-log-modal-error { align-items: center; color: var(--logs-muted, #64709b); display: flex; gap: .65rem; justify-content: center; min-height: 10rem; padding: 2rem; text-align: center; }
         .campaign-log-modal-error { flex-direction: column; }
+        .campaign-clone-form-content > .alert { margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--logs-border); border-radius: 11px; color: var(--logs-muted); background: color-mix(in srgb, var(--co-page, #f4f3fb) 70%, var(--logs-surface)); font-size: 11px; line-height: 1.55; }
+        .campaign-clone-form-content > .alert-info { border-color: color-mix(in srgb, var(--co-blue, #4888f4) 24%, var(--logs-border)); color: var(--logs-ink); background: color-mix(in srgb, var(--co-blue, #4888f4) 7%, var(--logs-surface)); }
+        .campaign-clone-form-content > .alert-danger { border-color: color-mix(in srgb, #d43e60 30%, var(--logs-border)); background: color-mix(in srgb, #d43e60 7%, var(--logs-surface)); }
+        .campaign-clone-form-content form { margin: 0; }
+        .campaign-clone-form-content label { margin-bottom: 6px; color: var(--logs-muted); font-size: 10px; font-weight: 750; }
+        .campaign-clone-form-content .form-control,
+        .campaign-clone-form-content .bootstrap-select > .dropdown-toggle {
+            min-height: 40px;
+            border: 1px solid var(--co-border-strong, var(--logs-border));
+            border-radius: 10px;
+            color: var(--logs-ink);
+            background-color: var(--logs-surface);
+            box-shadow: none;
+            font-size: 11px;
+        }
+        .campaign-clone-form-content .form-control:focus,
+        .campaign-clone-form-content .bootstrap-select > .dropdown-toggle:focus,
+        .campaign-clone-form-content .bootstrap-select.show > .dropdown-toggle {
+            border-color: var(--logs-purple);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--logs-purple) 12%, transparent);
+        }
+        .campaign-clone-form-content .bootstrap-select { width: 100% !important; }
+        .campaign-clone-form-content .bootstrap-select .dropdown-menu {
+            z-index: 11020;
+            overflow: hidden;
+            border: 1px solid var(--co-border-strong, var(--logs-border));
+            border-radius: 11px;
+            color: var(--logs-ink);
+            background: var(--logs-surface);
+            box-shadow: 0 14px 38px rgb(11 18 43 / 20%);
+        }
+        .campaign-clone-form-content .bootstrap-select .dropdown-menu .inner { scrollbar-color: var(--co-border-strong, var(--logs-border)) transparent; }
+        .campaign-clone-form-content .bootstrap-select .dropdown-menu li a { padding: 8px 12px; color: var(--logs-ink); font-size: 10px; }
+        .campaign-clone-form-content .bootstrap-select .dropdown-menu li a:hover,
+        .campaign-clone-form-content .bootstrap-select .dropdown-menu li.selected a { color: var(--logs-purple); background: color-mix(in srgb, var(--logs-purple) 9%, var(--logs-surface)); }
+        .campaign-clone-form-content .form-text { color: var(--logs-muted) !important; font-size: 9px; line-height: 1.5; }
+        .campaign-clone-form-content #clone-recipient-estimate { color: var(--logs-purple); font-variant-numeric: tabular-nums; }
+        .campaign-clone-form-content #clone-status { min-height: 18px; margin: 6px 0 12px; }
+        .campaign-clone-form-content #clone-progress .progress { height: 9px; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--co-page, #f4f3fb) 70%, var(--logs-surface)); }
+        .campaign-clone-form-content #clone-progress .progress-bar { border-radius: inherit; background: linear-gradient(90deg, var(--co-blue, #4888f4), var(--logs-purple-bright)); }
+        .campaign-clone-form-content form > .d-flex { gap: 8px; padding-top: 12px; border-top: 1px solid var(--logs-border); }
+        .campaign-clone-form-content form > .d-flex .btn { min-height: 38px; padding-inline: 16px; border-radius: 10px; font-size: 10px; font-weight: 750; }
         @media (max-width: 1450px) {
             .campaign-logs-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .campaign-logs-field.search-field { grid-column: 1 / -1; }
@@ -308,7 +355,7 @@
                 <h2 id="campaign-clone-dialog-title">CLONE CAMPAIGN</h2>
                 <button class="campaign-log-dialog-close" type="button" data-campaign-clone-dialog-close aria-label="Close clone campaign dialog"><i class="fas fa-times" aria-hidden="true"></i></button>
             </header>
-            <div id="campaign-clone-dialog-content" class="campaign-log-dialog-content" aria-live="polite">
+            <div id="campaign-clone-dialog-content" class="campaign-log-dialog-content campaign-clone-form-content" aria-live="polite">
                 <p class="text-muted mb-0">Loading campaign settings…</p>
             </div>
         </div>

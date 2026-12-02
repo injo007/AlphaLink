@@ -308,6 +308,7 @@
                                         @endif
                                         @if ($campaign->kind === 'marketing')
                                             <a class="btn btn-link btn-sm campaign-register-icon-action" href="{{ route('console.campaigns.edit', [$workspace->id, $campaign->id]) }}" title="Edit campaign" aria-label="Edit {{ $campaign->name }}"><i class="fas fa-edit" aria-hidden="true"></i></a>
+                                            <button type="button" class="btn btn-link btn-sm campaign-register-icon-action" data-campaign-quick-edit-open data-quick-edit-url="{{ route('console.campaigns.quick-edit', [$workspace->id, $campaign->id]) }}" data-quick-edit-update-url="{{ route('console.campaigns.quick-edit.update', [$workspace->id, $campaign->id]) }}" title="Quick Edit (Header, Body, IPs, Delay, Send Type) without interrupting send" aria-label="Quick edit {{ $campaign->name }}"><i class="fas fa-sliders-h" aria-hidden="true"></i></button>
                                         @endif
                                         <button type="button" class="btn btn-link btn-sm campaign-register-icon-action" data-campaign-routes-open data-campaign-name="{{ $campaign->name }}" data-campaign-routes="{{ json_encode($register['routes_summary'] ?? ['route_option' => 'ip', 'domains' => [], 'ips' => []]) }}" title="View domains & IPs used" aria-label="View domains and IPs for {{ $campaign->name }}"><i class="fas fa-network-wired" aria-hidden="true"></i></button>
                                     @endif
@@ -614,6 +615,60 @@
                 </div>
             </div>
         </div>
+    </dialog>
+
+    <dialog id="campaign-quick-edit-dialog" class="campaign-clone-dialog" aria-labelledby="campaign-quick-edit-title" aria-modal="true">
+        <div class="campaign-clone-dialog-header">
+            <div>
+                <h2 id="campaign-quick-edit-title">Quick Edit Campaign</h2>
+                <p id="campaign-quick-edit-subtitle" class="text-muted small mb-0">Update header, body, IPs, delay, or send type without interrupting the active send.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-alt-secondary" data-campaign-quick-edit-close aria-label="Close quick edit dialog"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>
+        <form id="campaign-quick-edit-form">
+            @csrf
+            <div id="campaign-quick-edit-feedback" class="alert d-none mb-2 py-2 px-3 small" role="alert"></div>
+            <div class="form-row">
+                <div class="form-group col-md-4 mb-2">
+                    <label for="campaign-qe-send-type">Send Type</label>
+                    <select id="campaign-qe-send-type" name="send_type" class="form-control form-control-sm">
+                        @foreach (['delay' => 'DELAY', 'delayp' => 'DELAYP', 'delayps' => 'DELAYPS', 'hs' => 'HS', 'hsp' => 'HSP', 'hsps' => 'HSPS', 'pickup' => 'PICKUP', 'pickups' => 'PICKUPS'] as $st => $stLabel)
+                            <option value="{{ $st }}">{{ $stLabel }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group col-md-4 mb-2">
+                    <label for="campaign-qe-sleep-email">Delay Email (ms)</label>
+                    <input id="campaign-qe-sleep-email" name="sleep_email" type="number" min="0" class="form-control form-control-sm">
+                </div>
+                <div class="form-group col-md-4 mb-2">
+                    <label for="campaign-qe-sleep-ip">Delay IP (ms)</label>
+                    <input id="campaign-qe-sleep-ip" name="sleep_ip" type="number" min="0" class="form-control form-control-sm">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group col-md-4 mb-2">
+                    <label for="campaign-qe-fraction-ip">Fraction IP</label>
+                    <input id="campaign-qe-fraction-ip" name="fraction_ip" type="number" min="1" class="form-control form-control-sm">
+                </div>
+                <div class="form-group col-md-8 mb-2">
+                    <label for="campaign-qe-ips">Selected IPs / Routes</label>
+                    <select id="campaign-qe-ips" name="ip_ids[]" class="form-control form-control-sm" multiple size="4"></select>
+                </div>
+            </div>
+            <div class="form-group mb-2">
+                <label for="campaign-qe-header">Header</label>
+                <textarea id="campaign-qe-header" name="header" rows="5" class="form-control form-control-sm font-mono" required></textarea>
+            </div>
+            <div class="form-group mb-2">
+                <label for="campaign-qe-body">Body (HTML)</label>
+                <textarea id="campaign-qe-body" name="body" rows="6" class="form-control form-control-sm font-mono" required></textarea>
+            </div>
+            <div class="d-flex justify-content-end" style="gap: 8px;">
+                <button class="btn btn-alt-secondary" type="button" data-campaign-quick-edit-close>Cancel</button>
+                <button id="campaign-qe-submit" class="btn btn-primary" type="submit"><i class="fas fa-save mr-1" aria-hidden="true"></i>Save Changes</button>
+            </div>
+        </form>
     </dialog>
 
     <div id="campaign-isp-popover" class="campaign-isp-popover" role="dialog" aria-modal="false" aria-labelledby="campaign-isp-popover-title" hidden>
@@ -1996,7 +2051,7 @@
             }));
             selectAll.addEventListener('change', () => {
                 selectableRows.forEach(input => { input.checked = selectAll.checked; });
-                updateSelection();
+            updateSelection();
                 document.dispatchEvent(new CustomEvent('campaign-row-selection-change'));
             });
 
@@ -2322,6 +2377,85 @@
 
                         routesDialog.showModal();
                     });
+                });
+            }
+
+            const qeDialog = document.getElementById('campaign-quick-edit-dialog');
+            const qeForm = document.getElementById('campaign-quick-edit-form');
+            const qeFeedback = document.getElementById('campaign-quick-edit-feedback');
+            const qeSubtitle = document.getElementById('campaign-quick-edit-subtitle');
+            const qeIps = document.getElementById('campaign-qe-ips');
+            const qeSubmit = document.getElementById('campaign-qe-submit');
+            let qeUpdateUrl = '';
+            if (qeDialog && qeForm) {
+                const closeQe = () => { if (qeDialog.open) qeDialog.close(); };
+                document.querySelectorAll('[data-campaign-quick-edit-close]').forEach((b) => b.addEventListener('click', closeQe));
+                qeDialog.addEventListener('click', (e) => { if (e.target === qeDialog) closeQe(); });
+                const setQeFeedback = (msg, tone = 'info') => {
+                    if (!qeFeedback) return;
+                    qeFeedback.className = `alert alert-${tone} mb-2 py-2 px-3 small`;
+                    qeFeedback.textContent = msg;
+                    qeFeedback.classList.remove('d-none');
+                };
+                document.querySelectorAll('[data-campaign-quick-edit-open]').forEach((btn) => {
+                    btn.addEventListener('click', async () => {
+                        qeUpdateUrl = btn.dataset.quickEditUpdateUrl || '';
+                        qeFeedback?.classList.add('d-none');
+                        qeDialog.showModal();
+                        try {
+                            const res = await fetch(btn.dataset.quickEditUrl, {
+                                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                                credentials: 'same-origin',
+                            });
+                            const data = await res.json();
+                            if (!res.ok) throw new Error(data.message || 'Could not load campaign settings.');
+                            if (qeSubtitle) qeSubtitle.textContent = `${data.name || 'Campaign'} — edits apply without interrupting active sends.`;
+                            document.getElementById('campaign-qe-send-type').value = data.send_type || 'delay';
+                            document.getElementById('campaign-qe-sleep-email').value = String(data.sleep_email ?? 0);
+                            document.getElementById('campaign-qe-sleep-ip').value = String(data.sleep_ip ?? 0);
+                            document.getElementById('campaign-qe-fraction-ip').value = String(data.fraction_ip ?? 1);
+                            document.getElementById('campaign-qe-header').value = data.header || '';
+                            document.getElementById('campaign-qe-body').value = data.body || '';
+                            if (qeIps) {
+                                qeIps.innerHTML = '';
+                                const selected = new Set((data.ip_ids || []).map(String));
+                                (data.available_ips || []).forEach((item) => {
+                                    const opt = document.createElement('option');
+                                    opt.value = String(item.id);
+                                    opt.textContent = String(item.label);
+                                    opt.selected = selected.has(String(item.id));
+                                    qeIps.appendChild(opt);
+                                });
+                            }
+                        } catch (err) {
+                            setQeFeedback(err instanceof Error ? err.message : 'Failed to load campaign settings.', 'danger');
+                        }
+                    });
+                });
+                qeForm.addEventListener('submit', async (event) => {
+                    event.preventDefault();
+                    if (!qeUpdateUrl) return;
+                    if (qeSubmit) qeSubmit.disabled = true;
+                    try {
+                        const res = await fetch(qeUpdateUrl, {
+                            method: 'POST',
+                            body: new FormData(qeForm),
+                            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                            credentials: 'same-origin',
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                            const firstErr = Object.values(data.errors || {}).flat()[0];
+                            throw new Error(firstErr || data.message || 'Could not save campaign settings.');
+                        }
+                        setQeFeedback(data.message || 'Campaign updated without interrupting the send.', 'success');
+                        window.AlphaLinkToast?.show(data.message || 'Campaign updated without interrupting the send.', 'success');
+                        setTimeout(() => window.location.reload(), 650);
+                    } catch (err) {
+                        setQeFeedback(err instanceof Error ? err.message : 'Failed to save campaign settings.', 'danger');
+                    } finally {
+                        if (qeSubmit) qeSubmit.disabled = false;
+                    }
                 });
             }
 

@@ -404,19 +404,20 @@ class AlphaLinkCampaignSendCatalog
                     ->sortBy(fn (array $row): string => $row['server_id'].'|'.$row['ip'].'|'.$row['id'])
                     ->values();
             }
-        } elseif ($route === 'cloud_shell') {
-            $directSendEnabled = (bool) config('cloud-shell.direct_send_enabled', false);
+        }
+        $directSendEnabled = (bool) config('cloud-shell.direct_send_enabled', false);
+        if ($route === 'cloud_shell' || $directSendEnabled) {
             $cloudShellAccounts = WorkspaceCloudShellAccount::query()
                 ->where('workspace_id', $workspace->getKey())
                 ->where('user_id', $user->getKey())
                 ->where('authorization_status', 'authorized')
                 ->when(
-                    ! $directSendEnabled || $selectedServerIds !== [],
-                    fn (Builder $query) => $selectedServerIds !== []
-                        ? ($directSendEnabled
-                            ? $query->where(fn (Builder $inner) => $inner->whereNull('managed_server_id')->orWhereIn('managed_server_id', $selectedServerIds))
-                            : $query->whereIn('managed_server_id', $selectedServerIds))
-                        : $query->whereIn('managed_server_id', $servers->pluck('id')),
+                    ! $directSendEnabled && $selectedServerIds !== [],
+                    fn (Builder $query) => $query->whereIn('managed_server_id', $selectedServerIds),
+                )
+                ->when(
+                    ! $directSendEnabled && $selectedServerIds === [],
+                    fn (Builder $query) => $query->whereIn('managed_server_id', $servers->pluck('id')),
                 )
                 ->orderBy('email')
                 ->get(['id', 'email', 'managed_server_id', 'authorization_status', 'environment_state', 'environment_observed_at']);

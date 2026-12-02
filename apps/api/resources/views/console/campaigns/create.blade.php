@@ -1578,9 +1578,14 @@
                             <div class="form-group">
                                 <div class="campaign-route-pools-heading">
                                     <div><i class="fas fa-share-alt campaign-field-icon" aria-hidden="true"></i><span>Delivery routes</span><small>Choose the outbound route or accounts for this campaign.</small></div>
-                                    <span class="campaign-route-kind" id="send-route-choice-heading">{{ match ($setup['route_option']) { 'smtp' => 'SMTP routes', 'vmta' => 'VMTAs', 'domain' => 'Domains', default => 'IPs' } }}</span>
+                                    <span class="campaign-route-kind" id="send-route-choice-heading">{{ match ($setup['route_option']) { 'smtp' => 'SMTP routes', 'vmta' => 'VMTAs', 'domain' => 'Domains', 'cloud_shell' => 'Cloud Shell accounts', default => 'IPs' } }}</span>
                                 </div>
                                 <select id="send-ips" name="send_setup[ip_ids][]" class="sr-only" aria-hidden="true" tabindex="-1" multiple>
+                                    @if ($setup['route_option'] === 'cloud_shell')
+                                        @foreach (($sendOptions['cloud_shell_accounts'] ?? []) as $csAccount)
+                                            <option value="{{ $csAccount['id'] }}" data-route="cloud_shell" data-route-choice-id="{{ $csAccount['id'] }}" data-server-id="{{ $csAccount['server_id'] ?? '' }}" @selected(in_array((string) $csAccount['id'], $setup['ip_ids'], true))>{{ $csAccount['email'] }} | {{ $csAccount['environment_state'] ?? 'unknown' }}</option>
+                                        @endforeach
+                                    @else
                                     @foreach ($sendOptions['ips'] as $ip)
                                         @php
                                             $routeChoiceLabel = match ($setup['route_option']) {
@@ -1592,6 +1597,7 @@
                                         @endphp
                                         <option value="{{ $ip['id'] }}" data-route="{{ $setup['route_option'] }}" data-route-choice-id="{{ $ip['id'] }}" data-server-id="{{ $ip['server_id'] }}" data-managed-server-ip-id="{{ $ip['managed_server_ip_id'] ?? '' }}" data-pmta-name="{{ $ip['pmta_name'] ?? '' }}" data-username="{{ $ip['username'] ?? '' }}" data-name="{{ $ip['name'] ?? '' }}" data-ip="{{ $ip['ip'] }}" data-dns="{{ $ip['dns'] ?? '' }}" data-vmta-domain="{{ $ip['vmta_domain'] ?? '' }}" data-domain="{{ $ip['domain'] ?? '' }}" data-tracking-host="{{ $ip['tracking_host'] ?? '' }}" @selected(in_array((string) $ip['id'], $setup['ip_ids'], true))>{{ $routeChoiceLabel }}</option>
                                     @endforeach
+                                    @endif
                                 </select>
                                 <div class="campaign-route-picker">
                                     <div class="campaign-route-selector">
@@ -2354,6 +2360,7 @@
             const availableIps = document.getElementById('send-ips-available');
             const chosenIps = document.getElementById('send-ips-selected');
             const routeChoiceNames = {ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', domain: 'Domains', cloud_shell: 'Cloud Shell accounts'};
+            let cachedCloudShellAccounts = @json($sendOptions['cloud_shell_accounts'] ?? []);
             const renderDomainReadiness = (records) => {
                 const status = document.getElementById('send-domain-readiness');
                 const pending = (records || []).filter((choice) => choice.verification_pending);
@@ -2404,6 +2411,18 @@
                 document.querySelectorAll('[data-ip-move]').forEach((button) => {
                     button.setAttribute('aria-label', moveLabels[button.dataset.ipMove]);
                 });
+                if (route === 'cloud_shell' && ipSource && Array.isArray(cachedCloudShellAccounts) && cachedCloudShellAccounts.length > 0) {
+                    const hasCsOptions = Array.from(ipSource.options).some((opt) => opt.dataset.route === 'cloud_shell');
+                    if (!hasCsOptions) {
+                        ipSource.replaceChildren();
+                        cachedCloudShellAccounts.forEach((item) => {
+                            const option = new Option(`${item.email} | ${item.environment_state || 'unknown'}`, String(item.id));
+                            option.dataset.route = 'cloud_shell';
+                            option.dataset.serverId = String(item.server_id ?? '');
+                            ipSource.append(option);
+                        });
+                    }
+                }
             };
             const renderIpLists = () => {
                 if (!ipSource || !availableIps || !chosenIps) return;
@@ -2422,6 +2441,13 @@
                 document.getElementById('send-ips-selected-count').textContent = String(selectedIds.size);
                 const availableCount = document.getElementById('send-ips-available-count');
                 if (availableCount) availableCount.textContent = String(Math.max(0, ipSource.options.length - selectedIds.size));
+                const currentRoute = document.getElementById('send-route')?.value || 'ip';
+                if (currentRoute === 'smtp' && selectedIds.size > 10 && window.__alLastSmtpWarnCount !== selectedIds.size) {
+                    window.__alLastSmtpWarnCount = selectedIds.size;
+                    window.AlphaLinkToast?.show(`Notice: ${selectedIds.size} SMTP accounts selected. Testing more than 10 SMTPs at once may be slow or hit relay timeouts.`, 'warning');
+                } else if (currentRoute !== 'smtp' || selectedIds.size <= 10) {
+                    window.__alLastSmtpWarnCount = selectedIds.size;
+                }
             };
             const setIpSelection = (mode) => {
                 const selectedIds = new Set(Array.from(ipSource.options).filter((option) => option.selected).map((option) => option.value));
@@ -3108,6 +3134,9 @@
                 fill('servers', data.servers, (item) => item.id, (item) => `${item.name} | ${item.ip}`, current.server_ids, 'Select Servers');
                 refreshCampaignDomainOptions(data.campaign_domains);
                 syncRouteChoiceLabels();
+                if (Array.isArray(data.cloud_shell_accounts)) {
+                    cachedCloudShellAccounts = data.cloud_shell_accounts;
+                }
                 const routeChoices = selectedRoute === 'cloud_shell'
                     ? (data.cloud_shell_accounts || [])
                     : (data.ips || []);
@@ -3394,6 +3423,11 @@
                 const campaignPickers = window.jQuery('.selectpicker');
                 campaignPickers.selectpicker({ container: 'body' });
                 campaignPickers.each(function () { window.jQuery(this).parent('.bootstrap-select').addClass('campaign-select'); });
+                window.jQuery(select('route')).on('changed.bs.select', () => {
+                    syncRouteChoiceLabels();
+                    renderIpLists();
+                    loadOptions();
+                });
             }
             if (snapshotProgress.dataset.progressUrl) {
                 campaignSaved = true;

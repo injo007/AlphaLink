@@ -333,6 +333,8 @@ Route::middleware(['auth', 'active', 'auth.session'])->group(function (): void {
     Route::post('/app/workspaces/{workspace}/campaign-tools/encode', [CampaignComposerToolsController::class, 'encode'])->middleware('throttle:30,1')->name('console.campaign-tools.encode');
     Route::post('/app/workspaces/{workspace}/campaign-tools/shortlinks/{provider}', [CampaignComposerToolsController::class, 'shorten'])->middleware('throttle:5,1')->name('console.campaign-tools.shortlinks');
     Route::get('/app/workspaces/{workspace}/campaigns/{campaign}/edit', [WorkspaceConsoleController::class, 'editCampaign'])->name('console.campaigns.edit');
+    Route::get('/app/workspaces/{workspace}/campaigns/{campaign}/quick-edit', [WorkspaceConsoleController::class, 'quickEditCampaignData'])->whereUuid('campaign')->name('console.campaigns.quick-edit');
+    Route::post('/app/workspaces/{workspace}/campaigns/{campaign}/quick-edit', [WorkspaceConsoleController::class, 'quickUpdateCampaign'])->whereUuid('campaign')->middleware('throttle:campaign-draft-write')->name('console.campaigns.quick-edit.update');
     Route::put('/app/workspaces/{workspace}/campaigns/{campaign}/progress', [CampaignComposerToolsController::class, 'updateProgress'])->middleware('throttle:10,1')->name('console.campaigns.progress');
     Route::get('/app/workspaces/{workspace}/campaigns/test-draft/create', [WorkspaceConsoleController::class, 'createCampaignTestDraft'])->name('console.campaigns.test-draft.create');
     Route::get('/app/workspaces/{workspace}/campaigns/{campaign}/clone', [WorkspaceConsoleController::class, 'cloneCampaign'])->name('console.campaigns.clone');

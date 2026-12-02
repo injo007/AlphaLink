@@ -455,6 +455,172 @@ class WorkspaceConsoleController extends Controller
         ]);
     }
 
+    public function quickEditCampaignData(Request $request, string $workspace, string $campaign, AlphaLinkCampaignSendCatalog $catalog): JsonResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $this->authorizeRole($workspace, self::CAMPAIGN_ROLES);
+        $record = $workspace->campaigns()
+            ->with('latestRevision')
+            ->where('created_by', $request->user()->getKey())
+            ->where('kind', 'marketing')
+            ->whereKey($campaign)
+            ->firstOrFail();
+
+        $payload = (array) ($record->latestRevision?->payload ?? []);
+        $setup = (array) ($payload['send_setup'] ?? []);
+        $params = (array) ($setup['parameters'] ?? []);
+        $route = (string) ($setup['route_option'] ?? 'ip');
+        $ipType = (string) ($setup['ip_type'] ?? 'all');
+        $serverIds = array_values(array_map('strval', (array) ($setup['server_ids'] ?? [])));
+
+        $availableIps = [];
+        if ($route === 'cloud_shell' || $serverIds !== []) {
+            $options = $catalog->options($workspace, $request->user(), (string) $workspace->pivot->role, [
+                'server_ids' => $route === 'cloud_shell' ? [] : $serverIds,
+                'route' => $route,
+                'ip_type' => $ipType,
+            ]);
+            if ($route === 'cloud_shell') {
+                $availableIps = collect($options['cloud_shell_accounts'] ?? [])->map(fn ($row): array => [
+                    'id' => (string) ($row['id'] ?? ''),
+                    'label' => trim((string) ($row['email'] ?? '').' | '.(string) ($row['environment_state'] ?? 'unknown')),
+                ])->filter(fn (array $item): bool => $item['id'] !== '')->values()->all();
+            } else {
+                $availableIps = collect($options['ips'] ?? [])->map(function ($choice): array {
+                    $row = (array) $choice;
+                    $label = trim((string) ($row['ip'] ?? $row['name'] ?? $row['id'] ?? ''));
+                    if (! empty($row['domain'])) {
+                        $label .= ' · '.$row['domain'];
+                    } elseif (! empty($row['dns'])) {
+                        $label .= ' · '.$row['dns'];
+                    }
+                    if (! empty($row['server_name'])) {
+                        $label = $row['server_name'].' | '.$label;
+                    }
+
+                    return [
+                        'id' => (string) ($row['id'] ?? ''),
+                        'label' => $label,
+                    ];
+                })->filter(fn (array $item): bool => $item['id'] !== '')->values()->all();
+            }
+        }
+
+        return response()->json([
+            'name' => (string) $record->name,
+            'header' => (string) ($payload['header'] ?? ''),
+            'body' => (string) ($payload['body'] ?? $payload['html_body'] ?? ''),
+            'send_type' => (string) ($setup['send_type'] ?? 'delay'),
+            'sleep_email' => (int) ($params['sleep_email'] ?? 0),
+            'sleep_ip' => (int) ($params['sleep_ip'] ?? 0),
+            'fraction_ip' => (int) ($params['fraction_ip'] ?? 1),
+            'route_option' => $route,
+            'ip_ids' => array_values(array_map('strval', (array) ($setup['ip_ids'] ?? []))),
+            'available_ips' => $availableIps,
+        ]);
+    }
+
+    public function quickUpdateCampaign(Request $request, string $workspace, string $campaign, AlphaLinkCampaignSendCatalog $catalog): JsonResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $this->authorizeRole($workspace, self::CAMPAIGN_ROLES);
+        $record = $workspace->campaigns()
+            ->with('latestRevision')
+            ->where('created_by', $request->user()->getKey())
+            ->where('kind', 'marketing')
+            ->whereKey($campaign)
+            ->firstOrFail();
+
+        $data = $request->validate([
+            'header' => ['required', 'string', 'max:50000'],
+            'body' => ['required', 'string', 'max:1000000'],
+            'send_type' => ['required', Rule::in(CampaignSendTypeCatalog::forCampaignKind('marketing'))],
+            'sleep_email' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'sleep_ip' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'fraction_ip' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
+            'ip_ids' => ['nullable', 'array', 'max:1000'],
+            'ip_ids.*' => ['string', 'max:80', 'distinct'],
+        ]);
+
+        $revision = $record->latestRevision;
+        abort_unless($revision !== null, 404, 'Campaign revision not found.');
+        $existingPayload = (array) $revision->payload;
+        $existingSetup = (array) ($existingPayload['send_setup'] ?? []);
+        $route = (string) ($existingSetup['route_option'] ?? 'ip');
+        $ipType = (string) ($existingSetup['ip_type'] ?? 'all');
+        $serverIds = array_values(array_map('strval', (array) ($existingSetup['server_ids'] ?? [])));
+        $requestedIpIds = array_key_exists('ip_ids', $data)
+            ? array_values(array_map('strval', (array) ($data['ip_ids'] ?? [])))
+            : array_values(array_map('strval', (array) ($existingSetup['ip_ids'] ?? [])));
+
+        if ($requestedIpIds !== [] && ($route === 'cloud_shell' || $serverIds !== [])) {
+            $options = $catalog->options($workspace, $request->user(), (string) $workspace->pivot->role, [
+                'server_ids' => $route === 'cloud_shell' ? [] : $serverIds,
+                'route' => $route,
+                'ip_type' => $ipType,
+            ]);
+            if ($route === 'cloud_shell') {
+                $allowedIds = collect($options['cloud_shell_accounts'] ?? [])->pluck('id')->map('strval')->all();
+                abort_if(array_diff($requestedIpIds, $allowedIds) !== [], 422, 'One or more selected Cloud Shell accounts are unavailable.');
+            } else {
+                $validated = $catalog->validateRevisionRouting(
+                    $workspace,
+                    $request->user(),
+                    (string) $workspace->pivot->role,
+                    $route,
+                    $ipType,
+                    $serverIds,
+                    $requestedIpIds,
+                );
+                $requestedIpIds = $validated['ip_ids'];
+            }
+        }
+
+        $sleepEmail = (int) ($data['sleep_email'] ?? $existingSetup['parameters']['sleep_email'] ?? 0);
+        $sleepIp = (int) ($data['sleep_ip'] ?? $existingSetup['parameters']['sleep_ip'] ?? 0);
+        $fractionIp = max(1, (int) ($data['fraction_ip'] ?? $existingSetup['parameters']['fraction_ip'] ?? 1));
+        $sendType = (string) $data['send_type'];
+
+        DB::transaction(function () use ($record, $revision, $data, $requestedIpIds, $sleepEmail, $sleepIp, $fractionIp, $sendType): void {
+            $lockedRevision = $record->revisions()->whereKey($revision->getKey())->lockForUpdate()->firstOrFail();
+            $payload = (array) $lockedRevision->payload;
+            $setup = (array) ($payload['send_setup'] ?? []);
+            $params = (array) ($setup['parameters'] ?? []);
+
+            $payload['header'] = (string) $data['header'];
+            $payload['body'] = (string) $data['body'];
+            $setup['ip_ids'] = $requestedIpIds;
+            $setup['send_type'] = $sendType;
+            $params['sleep_email'] = $sleepEmail;
+            $params['sleep_ip'] = $sleepIp;
+            $params['fraction_ip'] = $fractionIp;
+            $setup['parameters'] = $params;
+            $payload['send_setup'] = $setup;
+
+            $lockedRevision->forceFill(['payload' => $payload])->save();
+
+            CampaignSendRun::query()
+                ->where('campaign_id', $record->getKey())
+                ->where('revision_id', $lockedRevision->getKey())
+                ->whereIn('state', ['planned', 'running', 'paused'])
+                ->lockForUpdate()
+                ->get()
+                ->each(function (CampaignSendRun $run) use ($sleepEmail, $sleepIp, $fractionIp, $sendType): void {
+                    $options = (array) ($run->execution_options ?? []);
+                    $options['sleep_email_ms'] = $sleepEmail;
+                    $options['sleep_ip_ms'] = $sleepIp;
+                    $options['fraction_ip'] = $fractionIp;
+                    $options['send_type'] = $sendType;
+                    $run->forceFill(['execution_options' => $options])->save();
+                });
+        });
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'Campaign settings updated without interrupting the active send.',
+        ]);
+    }
+
     public function pmtaAdmin(Request $request, string $workspace, AlphaLinkCampaignSendCatalog $catalog): View
     {
         $workspace = $this->workspaceFor($request->user(), $workspace);

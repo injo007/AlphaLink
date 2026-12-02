@@ -1194,6 +1194,7 @@ class WorkspaceConsoleController extends Controller
             $request->user(),
             (string) $workspace->pivot->role,
             [...$selection, ...($selection['parameters'] ?? [])],
+            true,
         );
         $sendSetup = [
             ...$sourceSetup,

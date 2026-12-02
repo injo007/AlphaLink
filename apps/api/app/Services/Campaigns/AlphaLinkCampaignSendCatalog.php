@@ -830,7 +830,7 @@ class AlphaLinkCampaignSendCatalog
      * @param  array<string, mixed>  $selection
      * @return array<string, mixed>
      */
-    public function validateSelection(Workspace $workspace, User $user, string $role, array $selection): array
+    public function validateSelection(Workspace $workspace, User $user, string $role, array $selection, bool $allowUnavailableRoutes = false): array
     {
         $options = $this->options($workspace, $user, $role, [
             'sponsor_id' => (int) $selection['sponsor_id'],
@@ -872,13 +872,22 @@ class AlphaLinkCampaignSendCatalog
         $selectedIpIds = array_map('strval', $selection['ip_ids'] ?? []);
 
         if (($selection['route_option'] ?? '') === 'cloud_shell') {
-            if (! config('cloud-shell.direct_send_enabled', false)) {
-                throw ValidationException::withMessages(['send_setup.route_option' => 'Cloud Shell sending is disabled in this environment.']);
-            }
-            if ($selectedIpIds === [] || ! $this->containsAllIds($options['cloud_shell_accounts'] ?? [], $selectedIpIds)) {
-                throw ValidationException::withMessages(['send_setup.ip_ids' => 'Select at least one authorized Cloud Shell account.']);
+            if ($allowUnavailableRoutes) {
+                $selectedIpIds = config('cloud-shell.direct_send_enabled', false)
+                    ? $this->filterAvailableIds($options['cloud_shell_accounts'] ?? [], $selectedIpIds)
+                    : [];
+            } else {
+                if (! config('cloud-shell.direct_send_enabled', false)) {
+                    throw ValidationException::withMessages(['send_setup.route_option' => 'Cloud Shell sending is disabled in this environment.']);
+                }
+                if ($selectedIpIds === [] || ! $this->containsAllIds($options['cloud_shell_accounts'] ?? [], $selectedIpIds)) {
+                    throw ValidationException::withMessages(['send_setup.ip_ids' => 'Select at least one authorized Cloud Shell account.']);
+                }
             }
             $selectedServerIds = [];
+        } elseif ($allowUnavailableRoutes) {
+            $selectedServerIds = $this->filterAvailableIds($options['servers'], $selectedServerIds);
+            $selectedIpIds = $this->filterAvailableIds($options['ips'], $selectedIpIds);
         } else {
             if (! $this->containsAllIds($options['servers'], $selectedServerIds)) {
                 throw ValidationException::withMessages(['send_setup.server_ids' => 'One or more selected servers are not active, installed, or assigned to this user.']);
@@ -890,7 +899,9 @@ class AlphaLinkCampaignSendCatalog
 
         $selectedDomain = trim((string) ($selection['domain'] ?? ''));
         if ((string) $selection['route_option'] === 'vmta') {
-            $selectedDomain = $this->selectedVmtaDomain($options['ips'], $selectedIpIds);
+            $selectedDomain = $allowUnavailableRoutes && $selectedIpIds === []
+                ? ''
+                : $this->selectedVmtaDomain($options['ips'], $selectedIpIds);
         } elseif ((string) $selection['route_option'] === 'domain') {
             $selectedDomain = $this->singleSelectedAssignmentDomain($options['ips'], $selectedIpIds) ?? '';
         }
@@ -898,11 +909,15 @@ class AlphaLinkCampaignSendCatalog
         if (! $this->containsId($options['sponsors'], $selection['sponsor_id'])) {
             throw ValidationException::withMessages(['send_setup.sponsor_id' => 'Choose an active sponsor available to this workspace.']);
         }
-        $negativeId = $this->validateNegativeSelection($workspace, $user, $selection['negative_id'] ?? null);
+        $negativeId = $this->validateNegativeSelection($workspace, $user, $selection['negative_id'] ?? null, $allowUnavailableRoutes);
         if ((string) $selection['route_option'] !== 'domain'
             && $selectedDomain !== ''
             && ! collect($options['campaign_domains'])->contains(fn (array $domain): bool => hash_equals((string) $domain['value'], $selectedDomain))) {
-            throw ValidationException::withMessages(['domain' => 'Choose an active redirect domain or an active IPv4 domain on an installed server available to this workspace.']);
+            if ($allowUnavailableRoutes) {
+                $selectedDomain = '';
+            } else {
+                throw ValidationException::withMessages(['domain' => 'Choose an active redirect domain or an active IPv4 domain on an installed server available to this workspace.']);
+            }
         }
         if (! $this->containsId($options['offers'], $selection['offer_id'])) {
             throw ValidationException::withMessages(['send_setup.offer_id' => 'The offer is no longer eligible. Reload the send choices and select a current active offer.']);
@@ -958,7 +973,7 @@ class AlphaLinkCampaignSendCatalog
         ];
     }
 
-    public function validateNegativeSelection(Workspace $workspace, User $user, mixed $negativeId): ?int
+    public function validateNegativeSelection(Workspace $workspace, User $user, mixed $negativeId, bool $allowMissing = false): ?int
     {
         if ($negativeId === null || $negativeId === '') {
             return null;
@@ -972,6 +987,9 @@ class AlphaLinkCampaignSendCatalog
             ->value('id');
 
         if ($available === null) {
+            if ($allowMissing) {
+                return null;
+            }
             throw ValidationException::withMessages(['send_setup.negative_id' => 'Choose one of your uploaded Negative Token Files, or leave the field empty.']);
         }
 
@@ -1094,6 +1112,26 @@ class AlphaLinkCampaignSendCatalog
         }
 
         return true;
+    }
+
+    /**
+     * Keep only selected IDs that are currently available in the given option list.
+     *
+     * @param  iterable<int, array<string, mixed>>  $options
+     * @param  list<string>  $selectedIds
+     * @return list<string>
+     */
+    private function filterAvailableIds(iterable $options, array $selectedIds): array
+    {
+        $availableIds = collect($options)
+            ->pluck('id')
+            ->map(fn ($id): string => (string) $id)
+            ->flip();
+
+        return array_values(array_filter(
+            $selectedIds,
+            fn (string $id): bool => $availableIds->has($id),
+        ));
     }
 
     /**

@@ -2796,6 +2796,7 @@
                     option.dataset.domain || '',
                 ].join('|');
                 const routeChoiceLabel = (ip, routeOption) => {
+                    if (routeOption === 'cloud_shell') return `${ip.email} | ${ip.environment_state || 'unknown'}`;
                     if (routeOption === 'domain') return [ip.domain, ip.ip, ip.server_name].filter(Boolean).join(' | ');
                     if (routeOption === 'vmta') return [ip.ip, ip.dns, ip.name].filter((value) => value !== null && value !== undefined && String(value) !== '').join(' | ');
                     if (routeOption === 'smtp') return [ip.ip, ip.username, ip.name, ip.dns].filter((value) => value !== null && value !== undefined && String(value) !== '').join(' | ');
@@ -2825,16 +2826,21 @@
                     const requestedRoute = route.value;
                     const previouslySelectedServerIds = new Set(Array.from(servers.selectedOptions).map((option) => String(option.value)));
                     const query = new URLSearchParams({route: requestedRoute, ip_type: type.value});
-                    previouslySelectedServerIds.forEach((serverId) => query.append('server_ids[]', serverId));
+                    if (requestedRoute !== 'cloud_shell') {
+                        previouslySelectedServerIds.forEach((serverId) => query.append('server_ids[]', serverId));
+                    }
                     try {
                         const response = await fetch(`${form.dataset.optionsUrl}?${query}`, {
-                            headers: {'Accept': 'application/json'},
+                            headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
                             credentials: 'same-origin',
                             signal: reloadController.signal,
                         });
                         if (!response.ok) throw new Error(`HTTP ${response.status}`);
                         const result = (await response.json()).data;
                         if (ticket !== reloadSequence) return false;
+                        if (Array.isArray(result.cloud_shell_accounts)) {
+                            cachedCloudShellAccounts = result.cloud_shell_accounts;
+                        }
 
                         servers.replaceChildren();
                         result.servers.forEach(server => {
@@ -2842,19 +2848,23 @@
                             option.selected = previouslySelectedServerIds.has(String(server.id));
                             servers.add(option);
                         });
+                        servers.required = requestedRoute !== 'cloud_shell';
                         refresh(servers);
                         const selectedServerIds = new Set(Array.from(servers.selectedOptions).map(option => String(option.value)));
                         const selected = requestedRoute === loadedRoute
                             ? new Set(Array.from(ips.selectedOptions)
-                                .filter((option) => selectedServerIds.has(String(option.dataset.serverId)))
+                                .filter((option) => requestedRoute === 'cloud_shell' || selectedServerIds.has(String(option.dataset.serverId)))
                                 .map(routeChoiceIdentity))
                             : new Set();
+                        const routeChoices = requestedRoute === 'cloud_shell'
+                            ? (result.cloud_shell_accounts || [])
+                            : (result.ips || []);
                         ips.replaceChildren();
-                        result.ips.forEach(ip => {
+                        routeChoices.forEach(ip => {
                             const option = new Option(routeChoiceLabel(ip, requestedRoute), ip.id);
                             option.dataset.route = requestedRoute;
                             option.dataset.routeChoiceId = String(ip.id);
-                            option.dataset.serverId = String(ip.server_id);
+                            option.dataset.serverId = String(ip.server_id || '');
                             option.dataset.managedServerIpId = String(ip.managed_server_ip_id || '');
                             option.dataset.pmtaName = String(ip.pmta_name || '');
                             option.dataset.username = String(ip.username || '');
@@ -2869,6 +2879,7 @@
                         });
                         loadedRoute = requestedRoute;
                         refresh(ips);
+                        syncRouteChoiceLabels();
                         renderIpLists();
                         refreshCampaignDomainOptions(result.campaign_domains);
                         syncCampaignDomainToRoute();
@@ -2902,7 +2913,12 @@
                     }
                 };
                 syncCampaignDomainToRoute();
-                [servers, route, type].forEach(element => element.addEventListener('change', () => { void reloadIps(); }));
+                [servers, route, type].forEach(element => {
+                    element.addEventListener('change', () => { void reloadIps(); });
+                    if (window.jQuery?.fn.selectpicker) {
+                        window.jQuery(element).on('changed.bs.select', () => { void reloadIps(); });
+                    }
+                });
                 reloadButton?.addEventListener('click', () => { void reloadIps(true); });
                 return;
             }

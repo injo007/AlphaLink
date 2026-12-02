@@ -396,8 +396,10 @@ class CampaignSendMessageBuilder
     {
         $position = (int) $item->position;
         $accounts = $context['cloud_shell_accounts'];
+        $fraction = max(1, (int) ($context['setup']['parameters']['fraction_ip'] ?? $context['setup']['fraction_ip'] ?? 1));
+        $accountIndex = intdiv(max(0, $position - 1), $fraction) % $accounts->count();
         /** @var WorkspaceCloudShellAccount $account */
-        $account = $accounts->get(($position - 1) % $accounts->count());
+        $account = $accounts->get($accountIndex);
         $domain = substr(strrchr($account->email, '@') ?: '@cloudshell.local', 1);
 
         $from = $context['from_assets'] === [] ? ['id' => 0, 'value' => ''] : $context['from_assets'][($position - 1) % count($context['from_assets'])];

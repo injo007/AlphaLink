@@ -1183,8 +1183,8 @@
             showToast(message, 'warning');
             return;
         }
-        if (Number(byId('global-projected-messages').textContent) > messageLimit) {
-            const message = `Reduce this test to ${messageLimit} messages or fewer.`;
+        if (Number(byId('global-projected-messages').textContent) > maxMessages) {
+            const message = `Reduce this test to ${maxMessages} messages or fewer.`;
             setStatus(message, 'warning');
             showToast(message, 'warning');
             return;

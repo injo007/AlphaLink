@@ -2,7 +2,7 @@
 
 The user screenshot shows one authorized account selected and a PMTA server selected. The account picker works; the failure occurs because the current application has no PMTA-to-Cloud-Shell provisioning or handoff path. The Global Tests controller returns HTTP 422 before either PMTA sender or history persistence, and the browser stops before making the request. The CS option now says `route not configured` and the page explains that account selection does not create a PMTA route.
 
-Do not enable a live route based on the UI selection. Current Google documentation describes Cloud Shell as an interactive environment and documents lifecycle/SSH operations and `gcloud cloud-shell ssh --command`; it does not establish Cloud Shell as an SMTP relay. Supported use remains UNKNOWN. A16 and the isolated phase 3 handoff/accounting gate remain open; live transport stays disabled.
+Do not enable a live route based on the UI selection. Current Google documentation describes Cloud Shell as an interactive environment and documents lifecycle/SSH operations and `gcloud cloud-shell ssh --command`; it does not establish Cloud Shell as an SMTP relay. Supported use remains UNKNOWN. A16 and the isolated phase 3 handoff/accounting gate remain open; live transport stays disabled. Commit `07b56e49717a7adf73bb009aab70bd679e5ad1a1` is deployed on cipherglobal.fun with matching active release and app hashes, readable database backup, required services active, HTTPS `/up` 200, and `cloud-shell.live_transport_enabled=false`.
 
 ## 2026-11-28 Shared Warmup MIME serialization — E-CAMP-185
 

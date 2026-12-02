@@ -617,3 +617,7 @@ E-CS-13 code revision `24a8380ea4f46fee9165ea915b2e01f2c9e1f2a4` was pushed and 
 ## Corrected PMTA retry classification — E-CS-14 — 2026-12-02
 
 An isolated PMTA 4.5r11/loopback fixture classified SMTP messages by top-level headers and envelope recipient. Under synthetic 451, `retry-after 1m` and `bounce-after 15s`, it observed one original test plus one delivery report to the synthetic sender, one final-hop call, a time-expired `b` row and no `d` row. The report embedded the original header in its body, explaining the false two-test interpretation in E-CS-12. Longer finite fixtures did not show an original repeat but also did not establish a no-retry guarantee. The live A2 path is still absent: Global Tests returns 422 before the PMTA runner, and the Cloud Shell `RUNNING` label reports environment observation only. The phase remains BLOCKED; no live PMTA host, Cloud Shell delivery or AlphaLink send was exercised.
+
+## Cloud Shell direct-MX feasibility evidence — E-CS-15 — 2026-12-02
+
+Official Google documentation says outbound port 25 is blocked for Cloud Shell, but the operator reports manually sending from Cloud Shell to mail.tm and observing delivery. The command and message trace have not yet been reviewed, so independent direct-MX feasibility remains **UNKNOWN**. That manual delivery did not exercise AlphaLink or PMTA. The account's environment `RUNNING` and managed-server association remain metadata; no PMTA handoff exists. `cloud-shell.live_transport_enabled=false`; no live PMTA or Cloud Shell send was changed.

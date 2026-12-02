@@ -1116,7 +1116,10 @@ class WorkspaceConsoleController extends Controller
         $workspace = $this->workspaceFor($request->user(), $workspace);
         $this->authorizeRole($workspace, self::CAMPAIGN_ROLES);
         $source = $this->campaignCloneSource($request, $workspace, $campaign);
-        $sourceRevision = $source->latestRevision;
+        $requestedRevisionId = $request->query('revision_id');
+        $sourceRevision = is_string($requestedRevisionId) && Str::isUuid($requestedRevisionId)
+            ? ($source->revisions()->whereKey($requestedRevisionId)->first() ?? $source->latestRevision)
+            : $source->latestRevision;
         $sendSetup = $sourceRevision->payload['send_setup'];
         $selectedIsp = (int) $request->session()->getOldInput('send_setup.isp_id', $sendSetup['isp_id']);
         $selectedCountry = strtoupper((string) $request->session()->getOldInput('send_setup.country', $sendSetup['country']));
@@ -1125,7 +1128,7 @@ class WorkspaceConsoleController extends Controller
             'offer_country' => $sendSetup['offer_country'],
             'isp_id' => $selectedIsp,
             'country' => $selectedCountry,
-            'server_ids' => array_map('strval', $sendSetup['server_ids']),
+            'server_ids' => array_map('strval', $sendSetup['server_ids'] ?? []),
             'route' => $sendSetup['route_option'],
             'ip_type' => $sendSetup['ip_type'],
         ]);
@@ -1164,6 +1167,7 @@ class WorkspaceConsoleController extends Controller
             'name' => ['required', 'string', 'max:160'],
             'idempotency_key' => ['required', 'uuid'],
             'source_revision_id' => ['required', 'uuid'],
+            'redirect_to' => ['nullable', 'in:cloned,index'],
             'send_setup.isp_id' => ['required', 'integer', 'min:1'],
             'send_setup.country' => ['required', 'string', 'max:8'],
             'send_setup.audience_segments' => ['required', 'array', 'min:1'],
@@ -1172,7 +1176,8 @@ class WorkspaceConsoleController extends Controller
             'send_setup.order_by' => ['required', 'in:default,asc,desc,random'],
             'send_setup.start_from' => ['required', 'integer', 'min:0'],
         ]);
-        abort_unless((string) $data['source_revision_id'] === (string) $sourceRevision->getKey(), 409, 'The source campaign changed. Reload the clone form and review the latest revision.');
+        $sourceRevision = $source->revisions()->whereKey($data['source_revision_id'])->first() ?? $source->latestRevision;
+        abort_unless($sourceRevision !== null && (string) $data['source_revision_id'] === (string) $sourceRevision->getKey(), 409, 'The source campaign changed. Reload the clone form and review the latest revision.');
 
         $sourceSetup = $sourceRevision->payload['send_setup'];
         $selection = [
@@ -1496,17 +1501,23 @@ class WorkspaceConsoleController extends Controller
         string $message,
         int $statusCode = 201,
     ): RedirectResponse|JsonResponse {
+        $redirectTo = (string) $request->input('redirect_to', 'index');
+        $targetRoute = $redirectTo === 'cloned'
+            ? route('console.campaigns.edit', [$workspace->getKey(), $campaign->getKey()])
+            : route('console.campaigns.index', $workspace->getKey());
+
         if ($request->expectsJson()) {
             return response()->json([
                 'campaign_id' => (string) $campaign->getKey(),
                 'message' => $message,
                 'progress_url' => route('console.campaigns.snapshot-progress', [$workspace->getKey(), $campaign->getKey()]),
-                'redirect_url' => route('console.campaigns.index', $workspace->getKey()),
+                'redirect_url' => $targetRoute,
+                'redirect_to' => $redirectTo,
                 'status' => $campaign->status,
             ], $statusCode);
         }
 
-        return redirect()->route('console.campaigns.index', $workspace->getKey())
+        return redirect()->to($targetRoute)
             ->with('status', $message);
     }
 
@@ -3693,9 +3704,11 @@ class WorkspaceConsoleController extends Controller
 
     private function campaignCloneSource(Request $request, Workspace $workspace, string $campaign): Campaign
     {
+        $isAdmin = $request->user()->access_role === User::ACCESS_ROLE_ADMIN
+            || in_array((string) $workspace->pivot->role, ['owner', 'admin'], true);
         $source = $workspace->campaigns()
             ->with('latestRevision')
-            ->where('created_by', $request->user()->getKey())
+            ->when(! $isAdmin, fn ($query) => $query->where('created_by', $request->user()->getKey()))
             ->whereKey($campaign)
             ->firstOrFail();
         $sendSetup = $source->latestRevision?->payload['send_setup'] ?? null;

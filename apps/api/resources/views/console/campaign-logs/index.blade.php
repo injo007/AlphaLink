@@ -196,10 +196,10 @@
                 @if ($isAdmin)
                     <div class="campaign-logs-field">
                         <label for="campaign-logs-operator-select">User</label>
-                        <select id="campaign-logs-operator-select" name="operator_id" aria-label="Filter by user" onchange="this.form.submit()">
+                        <select id="campaign-logs-operator-select" name="operator_id" class="selectpicker" data-live-search="true" data-size="8" aria-label="Filter by user" onchange="this.form.submit()">
                             <option value="">All users</option>
                             @foreach ($operatorUsers as $operator)
-                                <option value="{{ $operator->id }}" @selected($selectedOperatorId === (int) $operator->id)>{{ $operator->name ?: $operator->username }}{{ ! $operator->is_active ? ' (Inactive)' : '' }}</option>
+                                <option value="{{ $operator->id }}" @selected($selectedOperatorId === (int) $operator->id)>{{ $operator->name ?: $operator->username }}{{ $operator->username && $operator->name ? ' ('.$operator->username.')' : '' }}{{ ! $operator->is_active ? ' (Inactive)' : '' }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -261,6 +261,9 @@
                                     <a class="campaign-log-action" href="{{ route('console.campaign-logs.history', array_merge([$workspace->id, $campaign->id, 'tests'], $operatorCampaignViewQuery)) }}" data-campaign-history-url="{{ route('console.campaign-logs.history', array_merge([$workspace->id, $campaign->id, 'tests'], array_merge($operatorCampaignViewQuery, ['fragment' => 1]))) }}" title="Open test history" aria-label="Open {{ $campaign->tests_count }} tests for {{ $campaign->name }}"><i class="fas fa-vial" aria-hidden="true"></i><span>T:{{ $campaign->tests_count }}</span></a>
                                     <a class="campaign-log-action" href="{{ route('console.campaign-logs.history', array_merge([$workspace->id, $campaign->id, 'updates'], $operatorCampaignViewQuery)) }}" data-campaign-history-url="{{ route('console.campaign-logs.history', array_merge([$workspace->id, $campaign->id, 'updates'], array_merge($operatorCampaignViewQuery, ['fragment' => 1]))) }}" title="Open update history" aria-label="Open {{ $campaign->updates_count }} updates for {{ $campaign->name }}"><i class="fas fa-pen-to-square" aria-hidden="true"></i><span>U:{{ $campaign->updates_count }}</span></a>
                                     <a class="campaign-log-action" href="{{ route('console.campaign-logs.history', array_merge([$workspace->id, $campaign->id, 'sends'], $operatorCampaignViewQuery)) }}" data-campaign-history-url="{{ route('console.campaign-logs.history', array_merge([$workspace->id, $campaign->id, 'sends'], array_merge($operatorCampaignViewQuery, ['fragment' => 1]))) }}" title="Open send history" aria-label="Open {{ $campaign->sends_count }} sends for {{ $campaign->name }}"><i class="fas fa-paper-plane" aria-hidden="true"></i><span>S:{{ $campaign->sends_count }}</span></a>
+                                    @if ($campaign->kind === 'marketing' && $campaign->latestRevision)
+                                        <a class="campaign-log-action" href="{{ route('console.campaigns.clone', [$workspace->id, $campaign->id, 'redirect_to' => 'cloned']) }}" data-campaign-clone-open title="Clone campaign and select data" aria-label="Clone {{ $campaign->name }}" aria-haspopup="dialog"><i class="fas fa-clone" aria-hidden="true"></i><span>Clone</span></a>
+                                    @endif
                                     @else
                                         <span class="text-muted small">Tests: {{ $campaign->tests_count }} · Updates: {{ $campaign->updates_count }} · Sends: {{ $campaign->sends_count }}</span>
                                     @endif
@@ -299,11 +302,27 @@
             <div id="campaign-log-dialog-content" class="campaign-log-dialog-content" aria-live="polite" aria-busy="false"><p class="campaign-log-modal-loading">Choose Tests, Updates, or Sends to review campaign activity.</p></div>
         </div>
     </dialog>
+    <dialog id="campaign-clone-dialog" class="campaign-log-dialog" aria-labelledby="campaign-clone-dialog-title" aria-modal="true">
+        <div class="campaign-log-dialog-shell">
+            <header class="campaign-log-dialog-top">
+                <h2 id="campaign-clone-dialog-title">CLONE CAMPAIGN</h2>
+                <button class="campaign-log-dialog-close" type="button" data-campaign-clone-dialog-close aria-label="Close clone campaign dialog"><i class="fas fa-times" aria-hidden="true"></i></button>
+            </header>
+            <div id="campaign-clone-dialog-content" class="campaign-log-dialog-content" aria-live="polite">
+                <p class="text-muted mb-0">Loading campaign settings…</p>
+            </div>
+        </div>
+    </dialog>
 @endsection
 
 @push('scripts')
+<script src="{{ asset('console-assets/campaign-clone-modal.js') }}?v={{ substr(sha1_file(public_path('console-assets/campaign-clone-modal.js')), 0, 12) }}" defer></script>
 <script>
 (() => {
+    const userPicker = document.getElementById('campaign-logs-operator-select');
+    if (userPicker && window.jQuery?.fn?.selectpicker) {
+        window.jQuery(userPicker).selectpicker({ container: 'body' });
+    }
     const dialog = document.getElementById('campaign-log-dialog');
     const content = document.getElementById('campaign-log-dialog-content');
     if (!dialog || !content) return;

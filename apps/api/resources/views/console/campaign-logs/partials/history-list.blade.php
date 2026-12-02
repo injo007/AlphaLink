@@ -29,7 +29,12 @@
                             <td><span class="campaign-log-modal-status">{{ strtoupper(str_replace('_', ' ', $row->status)) }}</span></td>
                             <td>{{ $row->actor_label }}</td>
                             <td class="text-nowrap">{{ \Illuminate\Support\Carbon::parse($row->created_at)->format('Y-m-d H:i:s') }}</td>
-                            <td><button type="button" class="campaign-log-config-button" data-campaign-detail-url="{{ $detailUrl }}"><i class="fas fa-sliders-h" aria-hidden="true"></i> View config</button></td>
+                            <td>
+                                <button type="button" class="campaign-log-config-button" data-campaign-detail-url="{{ $detailUrl }}"><i class="fas fa-sliders-h" aria-hidden="true"></i> View config</button>
+                                @if ($campaign->kind === 'marketing' && $campaign->latestRevision)
+                                    <a class="campaign-log-config-button ml-1" href="{{ route('console.campaigns.clone', array_filter([$workspace->id, $campaign->id, 'revision_id' => $row->revision_id ?? null, 'redirect_to' => 'cloned'])) }}" data-campaign-clone-open><i class="fas fa-clone" aria-hidden="true"></i> Clone</a>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr><td colspan="5" class="campaign-log-modal-empty">No test activity is recorded for this campaign.</td></tr>
@@ -45,7 +50,12 @@
                             <td class="campaign-log-modal-id">{{ substr($row->content_sha256, 0, 12) }}</td>
                             <td>{{ $row->actor_label }}</td>
                             <td class="text-nowrap">{{ $row->created_at?->format('Y-m-d H:i:s') ?? '—' }}</td>
-                            <td><button type="button" class="campaign-log-config-button" data-campaign-detail-url="{{ $detailUrl }}"><i class="fas fa-sliders-h" aria-hidden="true"></i> View config</button></td>
+                            <td>
+                                <button type="button" class="campaign-log-config-button" data-campaign-detail-url="{{ $detailUrl }}"><i class="fas fa-sliders-h" aria-hidden="true"></i> View config</button>
+                                @if ($campaign->kind === 'marketing')
+                                    <a class="campaign-log-config-button ml-1" href="{{ route('console.campaigns.clone', [$workspace->id, $campaign->id, 'revision_id' => $row->id, 'redirect_to' => 'cloned']) }}" data-campaign-clone-open><i class="fas fa-clone" aria-hidden="true"></i> Clone</a>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr><td colspan="5" class="campaign-log-modal-empty">No campaign updates are recorded.</td></tr>
@@ -62,7 +72,12 @@
                             <td>{{ number_format((int) $row->accepted_count) }} / {{ number_format((int) $row->rejected_count) }}</td>
                             <td>{{ $row->actor_label }}</td>
                             <td class="text-nowrap">{{ $row->started_at?->format('Y-m-d H:i:s') ?? '—' }}</td>
-                            <td><button type="button" class="campaign-log-config-button" data-campaign-detail-url="{{ $detailUrl }}"><i class="fas fa-sliders-h" aria-hidden="true"></i> View config</button></td>
+                            <td>
+                                <button type="button" class="campaign-log-config-button" data-campaign-detail-url="{{ $detailUrl }}"><i class="fas fa-sliders-h" aria-hidden="true"></i> View config</button>
+                                @if ($campaign->kind === 'marketing' && $campaign->latestRevision)
+                                    <a class="campaign-log-config-button ml-1" href="{{ route('console.campaigns.clone', array_filter([$workspace->id, $campaign->id, 'revision_id' => $row->revision_id ?? null, 'redirect_to' => 'cloned'])) }}" data-campaign-clone-open><i class="fas fa-clone" aria-hidden="true"></i> Clone</a>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr><td colspan="6" class="campaign-log-modal-empty">No send runs are recorded for this campaign.</td></tr>

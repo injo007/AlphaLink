@@ -208,8 +208,9 @@
                             progressTrack?.setAttribute('aria-valuenow', '100');
                             progressBar.style.width = '100%';
                             progressLabel.textContent = `Suppression complete · ${Number(state.total || state.processed || 0).toLocaleString()} recipients ready`;
-                            setStatus(status, 'Clone ready. Returning to My Campaigns…', 'success');
-                            window.setTimeout(() => window.location.reload(), 900);
+                            const targetUrl = result.redirect_to === 'cloned' && result.redirect_url ? result.redirect_url : null;
+                            setStatus(status, targetUrl ? 'Clone ready. Opening cloned campaign…' : 'Clone ready. Returning to My Campaigns…', 'success');
+                            window.setTimeout(() => targetUrl ? window.location.assign(targetUrl) : window.location.reload(), 650);
                         }
                     } catch (_) {
                         // Keep the visible progress until a later poll succeeds.
@@ -237,6 +238,8 @@
             return;
         }
 
+        const logDialog = document.getElementById('campaign-log-dialog');
+        if (logDialog && logDialog.open) logDialog.close();
         if (!dialog.open) dialog.showModal();
         content.innerHTML = '<p class="text-muted mb-0">Loading campaign settings…</p>';
         try {

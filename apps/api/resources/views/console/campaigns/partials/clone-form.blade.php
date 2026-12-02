@@ -25,10 +25,11 @@
         Choose the ISP, country and lists for the cloned campaign. Its saved content and sending setup are copied. The offer suppression file is checked while the new recipient list is prepared. Cloning does not start a send.
     </div>
 
-    <form method="POST" action="{{ route('console.campaigns.clone.store', [$workspace->id, $source->id]) }}" id="campaign-clone-form" data-options-url="{{ $sendOptionsUrl }}" data-cancel-url="{{ route('console.campaigns.index', $workspace->id) }}" data-sponsor-id="{{ $sendSetup['sponsor_id'] }}" data-offer-country="{{ $sendSetup['offer_country'] }}" data-route-option="{{ $sendSetup['route_option'] }}" data-ip-type="{{ $sendSetup['ip_type'] }}" data-server-ids="{{ json_encode(array_map('strval', $sendSetup['server_ids'])) }}">
+    <form method="POST" action="{{ route('console.campaigns.clone.store', [$workspace->id, $source->id]) }}" id="campaign-clone-form" data-options-url="{{ $sendOptionsUrl }}" data-cancel-url="{{ route('console.campaigns.index', $workspace->id) }}" data-sponsor-id="{{ $sendSetup['sponsor_id'] }}" data-offer-country="{{ $sendSetup['offer_country'] }}" data-route-option="{{ $sendSetup['route_option'] }}" data-ip-type="{{ $sendSetup['ip_type'] }}" data-server-ids="{{ json_encode(array_map('strval', $sendSetup['server_ids'] ?? [])) }}">
         @csrf
         <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', $idempotencyKey) }}">
         <input type="hidden" name="source_revision_id" value="{{ $sourceRevision->id }}">
+        <input type="hidden" name="redirect_to" value="{{ request()->query('redirect_to', old('redirect_to', 'index')) }}">
 
         <div class="form-group">
             <label for="clone-name">Campaign name</label>

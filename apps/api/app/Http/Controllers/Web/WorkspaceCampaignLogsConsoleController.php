@@ -107,7 +107,8 @@ class WorkspaceCampaignLogsConsoleController extends Controller
 
                     $query->orWhereHas('creator', function ($userQuery) use ($search): void {
                         $userQuery->where('name', 'like', '%'.$search.'%')
-                            ->orWhere('username', 'like', '%'.$search.'%');
+                            ->orWhere('username', 'like', '%'.$search.'%')
+                            ->orWhere('email', 'like', '%'.$search.'%');
                     });
                 });
             })

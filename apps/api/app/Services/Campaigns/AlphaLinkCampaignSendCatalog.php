@@ -836,7 +836,7 @@ class AlphaLinkCampaignSendCatalog
             'offer_country' => (string) $selection['offer_country'],
             'isp_id' => (int) $selection['isp_id'],
             'country' => (string) $selection['country'],
-            'server_ids' => array_map('strval', $selection['server_ids']),
+            'server_ids' => array_map('strval', $selection['server_ids'] ?? []),
             'route' => (string) $selection['route_option'],
             'ip_type' => (string) $selection['ip_type'],
         ]);

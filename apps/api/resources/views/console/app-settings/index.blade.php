@@ -79,6 +79,67 @@
                     </div>
                 @endif
 
+                @if ($canManageFrontendProxy)
+                    <section class="command-os-settings-card mb-4" aria-labelledby="frontend-proxy-title">
+                        <header class="command-os-settings-card-header">
+                            <div class="command-os-settings-card-title-group">
+                                <div class="command-os-settings-card-icon"><i class="fas fa-shield-alt"></i></div>
+                                <div class="command-os-settings-card-titles">
+                                    <h3 id="frontend-proxy-title">APP FRONTEND PROXY</h3>
+                                    <p>Resolve the public app hostname through Cloudflare or directly to the origin.</p>
+                                </div>
+                            </div>
+                            <div class="command-os-settings-card-tag">
+                                @if ($frontendProxyStatus === true)
+                                    PROXY ON
+                                @elseif ($frontendProxyStatus === false)
+                                    PROXY OFF
+                                @elseif ($frontendProxyStatus === 'mixed')
+                                    MIXED STATE
+                                @else
+                                    STATUS UNKNOWN
+                                @endif
+                            </div>
+                        </header>
+                        <div class="command-os-settings-card-body">
+                            <p>App hostname: <strong>{{ $frontendProxyHost ?: 'Not configured' }}</strong></p>
+                            @if ($frontendProxyError)
+                                <div class="alert alert-warning" role="status">{{ $frontendProxyError }}</div>
+                            @endif
+                            @if ($frontendProxyProviders->isEmpty())
+                                <div class="alert alert-info" role="status">Connect an active Cloudflare provider before changing the frontend proxy.</div>
+                            @else
+                                @if ($frontendProxyProviders->count() > 1)
+                                    <form action="{{ route('console.app-settings.index', $workspace->id) }}" method="GET" class="form-inline mb-3">
+                                        <label for="frontend-proxy-provider" class="mr-2">Cloudflare account</label>
+                                        <select id="frontend-proxy-provider" name="frontend_proxy_provider_id" class="form-control mr-2">
+                                            @foreach ($frontendProxyProviders as $provider)
+                                                <option value="{{ $provider->id }}" @selected((int) $frontendProxyProviderId === (int) $provider->id)>
+                                                    {{ $provider->name }}{{ $provider->workspace ? ' — '.$provider->workspace->name : ' — Shared' }}
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                        <button type="submit" class="btn btn-alt-primary">Load status</button>
+                                    </form>
+                                @endif
+                                @if ($frontendProxyProviderId)
+                                    <form action="{{ route('console.app-settings.frontend-proxy.update', $workspace->id) }}" method="POST">
+                                        @csrf
+                                        <input type="hidden" name="frontend_proxy_provider_id" value="{{ $frontendProxyProviderId }}">
+                                        <button type="submit" name="enabled" value="1" class="btn btn-primary mr-2" @disabled($frontendProxyError || $frontendProxyStatus === true)>
+                                            Enable Cloudflare proxy
+                                        </button>
+                                        <button type="submit" name="enabled" value="0" class="btn btn-alt-secondary" @disabled($frontendProxyError || $frontendProxyStatus === false)>
+                                            Disable Cloudflare proxy
+                                        </button>
+                                    </form>
+                                @endif
+                                <small class="text-muted d-block mt-2">Only the app hostname’s A, AAAA, or CNAME records change; MX records are not edited. Disabling the proxy exposes the origin address in DNS.</small>
+                            @endif
+                        </div>
+                    </section>
+                @endif
+
                 <form id="workspace-settings-form" action="{{ route('console.app-settings.update', $workspace->id) }}" method="POST" novalidate>
                     @csrf
                     <input type="hidden" name="return_tab" id="settings-return-tab" value="settings">

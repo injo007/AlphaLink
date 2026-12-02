@@ -159,6 +159,46 @@ class CloudflareDnsApi
         ));
     }
 
+    /** @param array<string, mixed> $record
+     * @return array<string, mixed>
+     */
+    public function setDnsRecordProxyStatus(
+        DomainProvider $provider,
+        string $zoneId,
+        array $record,
+        bool $proxied,
+    ): array {
+        $recordId = (string) ($record['id'] ?? '');
+        $type = strtoupper((string) ($record['type'] ?? ''));
+        $this->assertRecordId($recordId);
+        $this->assertZoneId($zoneId);
+        if (! in_array($type, ['A', 'AAAA', 'CNAME'], true)) {
+            throw new CloudflareDnsApiException('Only A, AAAA, and CNAME records can use the Cloudflare proxy.');
+        }
+
+        $payload = [
+            'type' => $type,
+            'name' => (string) ($record['name'] ?? ''),
+            'content' => (string) ($record['content'] ?? ''),
+            'ttl' => (int) ($record['ttl'] ?? 1),
+            'proxied' => $proxied,
+        ];
+        foreach (['comment', 'priority', 'tags', 'settings'] as $field) {
+            if (array_key_exists($field, $record)) {
+                $payload[$field] = $record[$field];
+            }
+        }
+
+        if ($payload['name'] === '' || $payload['content'] === '') {
+            throw new CloudflareDnsApiException('Cloudflare returned an incomplete frontend DNS record.');
+        }
+
+        return $this->successfulObject($this->request($provider)->put(
+            'zones/'.$zoneId.'/dns_records/'.$recordId,
+            $payload,
+        ));
+    }
+
     public function deleteDnsRecord(DomainProvider $provider, string $zoneId, string $recordId): void
     {
         $this->assertRecordId($recordId);

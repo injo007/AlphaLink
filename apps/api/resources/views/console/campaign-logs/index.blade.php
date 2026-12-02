@@ -194,31 +194,23 @@
                     </select>
                 </div>
                 @if ($isAdmin)
-                    <div class="campaign-logs-field operator-filter-toggle">
-                        <label class="campaign-logs-operator-switch" for="campaign-logs-operator-campaigns">
-                            <input id="campaign-logs-operator-campaigns" name="view_operator_campaigns" type="checkbox" value="1" @checked($showOperatorCampaigns) onchange="this.form.submit()">
-                            <span>Show operator campaigns</span>
-                        </label>
+                    <div class="campaign-logs-field">
+                        <label for="campaign-logs-operator-select">User</label>
+                        <select id="campaign-logs-operator-select" name="operator_id" aria-label="Filter by user" onchange="this.form.submit()">
+                            <option value="">All users</option>
+                            @foreach ($operatorUsers as $operator)
+                                <option value="{{ $operator->id }}" @selected($selectedOperatorId === (int) $operator->id)>{{ $operator->name ?: $operator->username }}{{ ! $operator->is_active ? ' (Inactive)' : '' }}</option>
+                            @endforeach
+                        </select>
                     </div>
-                    @if ($showOperatorCampaigns)
-                        <div class="campaign-logs-field">
-                            <label for="campaign-logs-operator-select">Operator</label>
-                            <select id="campaign-logs-operator-select" name="operator_id" aria-label="Select operator" onchange="this.form.submit()">
-                                <option value="">All operators</option>
-                                @foreach ($operatorUsers as $operator)
-                                    <option value="{{ $operator->id }}" @selected($selectedOperatorId === (int) $operator->id)>{{ $operator->name ?: $operator->username }}{{ ! $operator->is_active ? ' (Inactive)' : '' }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                    @endif
                 @endif
                 <div class="campaign-logs-filter-actions">
                     <button class="btn btn-sm btn-primary campaign-logs-apply" type="submit"><i class="fas fa-filter mr-1" aria-hidden="true"></i>Apply filters</button>
-                    <a class="btn btn-sm btn-alt-secondary" href="{{ route('console.mailer.campaign-logs', $operatorCampaignViewQuery) }}">Reset</a>
+                    <a class="btn btn-sm btn-alt-secondary" href="{{ route('console.mailer.campaign-logs') }}">Reset</a>
                 </div>
             </form>
-            @if ($showOperatorCampaigns)
-                <p class="campaign-logs-operator-note" role="status">Read-only campaign history for {{ $selectedOperator ? ($selectedOperator->name ?: $selectedOperator->username) : 'all workspace operators' }}.</p>
+            @if ($isAdmin)
+                <p class="campaign-logs-operator-note" role="status">Showing all campaign types for {{ $selectedOperator ? ($selectedOperator->name ?: $selectedOperator->username) : 'all workspace users' }}.</p>
             @endif
         </div>
 
@@ -253,7 +245,10 @@
                             $offerLabel = $campaign->logs_offer ? trim('('.$campaign->logs_offer->offer_id.') '.$campaign->logs_offer->name) : '—';
                         @endphp
                         <tr>
-                            <td><span class="campaign-log-id" title="{{ $campaign->id }}">{{ $campaign->campaign_number ? '#'.$campaign->campaign_number : strtoupper(substr((string) $campaign->id, 0, 8)) }}</span></td>
+                            <td>
+                                <span class="campaign-log-id" title="{{ $campaign->id }}">{{ $campaign->campaign_number ? '#'.$campaign->campaign_number : strtoupper(substr((string) $campaign->id, 0, 8)) }}</span>
+                                <span class="badge badge-light border ml-1">{{ strtoupper((string) $campaign->kind) }}</span>
+                            </td>
                             <td>{{ $campaign->logs_isp ?: '—' }}</td>
                             <td>{{ $offerLabel }}</td>
                             <td>{{ $campaign->creator?->name ?: ($campaign->creator?->username ?: '—') }}</td>

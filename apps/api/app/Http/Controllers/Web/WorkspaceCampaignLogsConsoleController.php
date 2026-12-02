@@ -10,6 +10,7 @@ use App\Models\CampaignSendRun;
 use App\Models\Isp;
 use App\Models\ManagedServer;
 use App\Models\User;
+use App\Models\WarmupSendRun;
 use App\Models\Workspace;
 use App\Models\WorkspaceOffer;
 use App\Services\Authorization\WorkspaceAccess;
@@ -32,20 +33,30 @@ class WorkspaceCampaignLogsConsoleController extends Controller
     public function index(Request $request, string $workspaceId, ?AdminOperatorCampaignFilter $operatorCampaignFilter = null): View
     {
         $workspace = $this->authorizedWorkspace($request, $workspaceId);
-        $operatorCampaignFilter = $operatorCampaignFilter ?? app(AdminOperatorCampaignFilter::class);
-        $operatorScope = $operatorCampaignFilter->resolve($request, $workspace, $request->user());
-        $isAdmin = $operatorScope['is_admin'];
-        $showOperatorCampaigns = $operatorScope['enabled'];
-        $operatorUsers = $operatorScope['operators'];
-        $selectedOperatorId = $operatorScope['selected_operator_id'];
-        $selectedOperator = $operatorScope['selected_operator'];
-        $campaignCreatorIds = $operatorScope['creator_ids'];
+        $user = $request->user();
+        $isAdmin = $user->access_role === User::ACCESS_ROLE_ADMIN
+            || in_array((string) $workspace->pivot->role, ['owner', 'admin'], true);
+        $operatorUsers = $isAdmin
+            ? $workspace->users()
+                ->orderBy('users.name')
+                ->orderBy('users.id')
+                ->get(['users.id', 'users.name', 'users.username', 'users.is_active'])
+            : collect();
         $filters = $request->validate([
             'from' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'to' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today', 'after_or_equal:from'],
             'q' => ['nullable', 'string', 'max:120'],
             'per_page' => ['sometimes', 'integer', 'in:20,50,100'],
+            'operator_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'view_operator_campaigns' => ['sometimes', 'boolean'],
         ]);
+        $selectedOperatorId = $isAdmin && filled($filters['operator_id'] ?? null)
+            ? (int) $filters['operator_id']
+            : null;
+        $selectedOperator = $selectedOperatorId === null
+            ? null
+            : $operatorUsers->first(fn (User $member): bool => (int) $member->getKey() === $selectedOperatorId);
+        $showOperatorCampaigns = $isAdmin;
 
         $from = Carbon::parse($filters['from'] ?? today()->subDays(30)->toDateString())->startOfDay();
         $to = Carbon::parse($filters['to'] ?? today()->toDateString())->endOfDay();
@@ -56,12 +67,19 @@ class WorkspaceCampaignLogsConsoleController extends Controller
             ->with(['latestRevision', 'creator'])
             ->withCount([
                 'revisions as updates_count' => fn ($query) => $query->where('revision_number', '>', 1),
-                'sendRuns as sends_count' => fn ($query) => $query->where('workspace_id', $workspace->getKey()),
+                'sendRuns as campaign_sends_count' => fn ($query) => $query->where('workspace_id', $workspace->getKey()),
             ])
             ->where('workspace_id', $workspace->getKey())
-            ->whereIn('created_by', $campaignCreatorIds)
-            ->whereIn('kind', ['marketing', 'transactional'])
+            ->when(! $isAdmin, fn ($query) => $query->where('created_by', $user->getKey()))
+            ->when($isAdmin && $selectedOperatorId !== null, fn ($query) => $query->where('created_by', $selectedOperatorId))
             ->whereBetween('created_at', [$from, $to])
+            ->selectSub(
+                DB::table('warmup_send_runs')
+                    ->whereColumn('campaign_id', 'campaigns.id')
+                    ->where('workspace_id', $workspace->getKey())
+                    ->selectRaw('COUNT(*)'),
+                'warmup_sends_count',
+            )
             ->selectSub(
                 DB::table('campaign_manual_test_attempts')
                     ->whereColumn('campaign_id', 'campaigns.id')
@@ -119,6 +137,26 @@ class WorkspaceCampaignLogsConsoleController extends Controller
                 ->pluck('campaign_id')
                 ->map(fn ($id): string => (string) $id);
 
+        $latestWarmupRuns = $campaignIds === []
+            ? collect()
+            : WarmupSendRun::query()
+                ->where('workspace_id', $workspace->getKey())
+                ->whereIn('campaign_id', $campaignIds)
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->get()
+                ->groupBy('campaign_id')
+                ->map(fn ($runs) => $runs->first());
+        $activeWarmupCampaignIds = $campaignIds === []
+            ? collect()
+            : WarmupSendRun::query()
+                ->where('workspace_id', $workspace->getKey())
+                ->whereIn('campaign_id', $campaignIds)
+                ->whereIn('state', ['planned', 'running'])
+                ->distinct()
+                ->pluck('campaign_id')
+                ->map(fn ($id): string => (string) $id);
+
         $sendSetups = $campaigns->getCollection()->mapWithKeys(fn (Campaign $campaign): array => [
             (string) $campaign->getKey() => $campaign->latestRevision?->payload['send_setup'] ?? [],
         ]);
@@ -132,19 +170,21 @@ class WorkspaceCampaignLogsConsoleController extends Controller
             : WorkspaceOffer::withTrashed()->where('workspace_id', $workspace->getKey())->whereIn('id', $offerIds)
                 ->get(['id', 'offer_id', 'name'])->keyBy('id');
 
-        $campaigns->getCollection()->transform(function (Campaign $campaign) use ($sendSetups, $latestSendRuns, $activeSendCampaignIds, $ispNames, $offers): Campaign {
+        $campaigns->getCollection()->transform(function (Campaign $campaign) use ($sendSetups, $latestSendRuns, $activeSendCampaignIds, $latestWarmupRuns, $activeWarmupCampaignIds, $ispNames, $offers): Campaign {
             $setup = $sendSetups->get((string) $campaign->getKey(), []);
+            $isWarmup = $campaign->kind === 'warmup';
             $campaign->setAttribute('logs_isp', $ispNames->get($setup['isp_id'] ?? null));
             $campaign->setAttribute('logs_offer', $offers->get($setup['offer_id'] ?? null));
-            $campaign->setAttribute('logs_send_run', $latestSendRuns->get((string) $campaign->getKey()));
-            $campaign->setAttribute('logs_has_active_send', $activeSendCampaignIds->contains((string) $campaign->getKey()));
+            $campaign->setAttribute('logs_send_run', $isWarmup ? $latestWarmupRuns->get((string) $campaign->getKey()) : $latestSendRuns->get((string) $campaign->getKey()));
+            $campaign->setAttribute('logs_has_active_send', $isWarmup ? $activeWarmupCampaignIds->contains((string) $campaign->getKey()) : $activeSendCampaignIds->contains((string) $campaign->getKey()));
+            $campaign->setAttribute('sends_count', (int) $campaign->campaign_sends_count + (int) $campaign->warmup_sends_count);
             $campaign->setAttribute('tests_count', (int) $campaign->manual_tests_count + (int) $campaign->saved_tests_count);
 
             return $campaign;
         });
 
         $canReviewHistory = in_array($workspace->pivot->role, self::HISTORY_ROLES, true);
-        $canManageRestrictions = in_array($workspace->pivot->role, self::HISTORY_ROLES, true) && ! $showOperatorCampaigns;
+        $canManageRestrictions = in_array($workspace->pivot->role, self::HISTORY_ROLES, true);
         $operatorCampaignViewQuery = $this->operatorCampaignViewQuery($request);
 
         return view('console.campaign-logs.index', compact('workspace', 'campaigns', 'from', 'to', 'search', 'perPage', 'canReviewHistory', 'canManageRestrictions', 'isAdmin', 'showOperatorCampaigns', 'operatorUsers', 'selectedOperatorId', 'selectedOperator', 'operatorCampaignViewQuery'));
@@ -165,7 +205,7 @@ class WorkspaceCampaignLogsConsoleController extends Controller
                 ->where('revision_number', '>', 1)
                 ->orderByDesc('revision_number')
                 ->paginate(25),
-            'sends' => CampaignSendRun::query()
+            'sends' => ($campaign->kind === 'warmup' ? WarmupSendRun::query() : CampaignSendRun::query())
                 ->where('workspace_id', $workspace->getKey())
                 ->where('campaign_id', $campaign->getKey())
                 ->orderByDesc('created_at')
@@ -195,7 +235,8 @@ class WorkspaceCampaignLogsConsoleController extends Controller
                 + (int) DB::table('campaign_test_mail_attempts')
                     ->where('workspace_id', $workspace->getKey())->where('campaign_id', $campaign->getKey())->count(),
             'updates' => $campaign->revisions()->where('revision_number', '>', 1)->count(),
-            'sends' => CampaignSendRun::query()->where('workspace_id', $workspace->getKey())->where('campaign_id', $campaign->getKey())->count(),
+            'sends' => ($campaign->kind === 'warmup' ? WarmupSendRun::query() : CampaignSendRun::query())
+                ->where('workspace_id', $workspace->getKey())->where('campaign_id', $campaign->getKey())->count(),
         ];
 
         if ($request->boolean('fragment')) {
@@ -256,10 +297,11 @@ class WorkspaceCampaignLogsConsoleController extends Controller
             $payload = $revision->payload;
             $event = ['type' => 'Campaign update', 'revision' => $revision->revision_number, 'status' => 'Saved', 'actor' => $this->actorLabel($revision->created_by), 'recorded_at' => $revision->created_at];
         } else {
-            $run = CampaignSendRun::query()->where('workspace_id', $workspace->getKey())->where('campaign_id', $campaign->getKey())->whereKey($entry)->firstOrFail();
+            $run = ($campaign->kind === 'warmup' ? WarmupSendRun::query() : CampaignSendRun::query())
+                ->where('workspace_id', $workspace->getKey())->where('campaign_id', $campaign->getKey())->whereKey($entry)->firstOrFail();
             $revision = CampaignRevision::query()->where('campaign_id', $campaign->getKey())->whereKey($run->revision_id)->first();
             $payload = $revision?->payload ?? [];
-            $event = ['type' => 'Campaign send', 'revision' => $revision?->revision_number, 'status' => $run->state, 'actor' => $this->actorLabel($run->requested_by), 'recorded_at' => $run->started_at ?? $run->created_at, 'send_type' => $run->send_type];
+            $event = ['type' => $campaign->kind === 'warmup' ? 'Warmup send' : 'Campaign send', 'revision' => $revision?->revision_number, 'status' => $run->state, 'actor' => $this->actorLabel($run->requested_by), 'recorded_at' => $run->started_at ?? $run->created_at, 'send_type' => $run->send_type ?? null];
         }
 
         $configuration = $this->campaignConfiguration($workspace, $payload, $serverLabels);
@@ -278,9 +320,11 @@ class WorkspaceCampaignLogsConsoleController extends Controller
         $validated = $request->validate(['is_restricted' => ['required', 'boolean']]);
         $isRestricted = (bool) $validated['is_restricted'];
 
-        $result = DB::transaction(function () use ($request, $workspace, $campaignId, $isRestricted): string {
+        $isAdmin = $request->user()->access_role === User::ACCESS_ROLE_ADMIN
+            || in_array((string) $workspace->pivot->role, ['owner', 'admin'], true);
+        $result = DB::transaction(function () use ($request, $workspace, $campaignId, $isRestricted, $isAdmin): string {
             $campaign = $workspace->campaigns()
-                ->where('created_by', $request->user()->getKey())
+                ->when(! $isAdmin, fn ($query) => $query->where('created_by', $request->user()->getKey()))
                 ->whereKey($campaignId)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -335,18 +379,12 @@ class WorkspaceCampaignLogsConsoleController extends Controller
     {
         $campaignQuery = $workspace->campaigns()
             ->with(['latestRevision', 'creator'])
-            ->whereIn('kind', ['marketing', 'transactional'])
             ->whereKey($campaignId);
 
-        if ($request->user()->access_role === User::ACCESS_ROLE_ADMIN) {
-            $operatorScope = app(AdminOperatorCampaignFilter::class)->resolve($request, $workspace, $request->user());
-            $operatorIds = $operatorScope['enabled']
-                ? $operatorScope['creator_ids']
-                : $workspace->users()
-                    ->wherePivot('role', User::ACCESS_ROLE_OPERATOR)
-                    ->pluck('users.id');
-            $campaignQuery->whereIn('created_by', $operatorIds);
-        } else {
+        $isAdmin = $request->user()->access_role === User::ACCESS_ROLE_ADMIN
+            || in_array((string) $workspace->pivot->role, ['owner', 'admin'], true);
+
+        if (! $isAdmin) {
             $campaignQuery->where('created_by', $request->user()->getKey());
         }
 

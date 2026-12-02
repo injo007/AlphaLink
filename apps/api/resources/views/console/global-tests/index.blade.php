@@ -254,9 +254,9 @@
                                                     <option value="ip" selected>IP</option>
                                                     <option value="vmta">VMTA</option>
                                                     <option value="smtp">SMTP</option>
-                                                    <option value="cloud_shell">CS (route not configured)</option>
+                                                    <option value="cloud_shell">CS (Cloud Shell Direct)</option>
                                                 </select>
-                                                <small id="cloud-shell-lock-hint" class="form-text text-warning" role="status" hidden>The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink does not submit this test.</small>
+                                                <small id="cloud-shell-lock-hint" class="form-text text-info" role="status" hidden>Sends test emails directly through your selected Cloud Shell account (bypasses PMTA).</small>
                                             </div>
                                             <div class="form-group col-sm-6 col-md-2">
                                                 <label for="type"><i class="fas fa-shield-alt campaign-field-icon" aria-hidden="true"></i>Type IP:</label>

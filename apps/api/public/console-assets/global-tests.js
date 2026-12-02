@@ -616,9 +616,9 @@
     const syncRouteChoiceLabels = () => {
         const route = optionSelect.value || 'ip';
         const routeName = routeChoiceNames[route] || 'IPs';
-        const cloudShellLocked = route === 'cloud_shell';
+        const cloudShellMode = route === 'cloud_shell';
         const cloudShellLockHint = byId('cloud-shell-lock-hint');
-        if (cloudShellLockHint) cloudShellLockHint.hidden = !cloudShellLocked;
+        if (cloudShellLockHint) cloudShellLockHint.hidden = !cloudShellMode;
         byId('send-route-choice-heading').textContent = routeName;
         byId('send-ips-available-label').textContent = `Available ${routeName}`;
         byId('send-ips-selected-label').textContent = `Selected ${routeName}`;
@@ -631,8 +631,8 @@
 
         const behavior = byId('send-route-behavior');
         if (behavior) {
-            behavior.innerHTML = cloudShellLocked
-                ? 'The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink does not submit this test.'
+            behavior.innerHTML = cloudShellMode
+                ? 'Sends test emails directly via your selected Cloud Shell account (bypasses PMTA).'
                 : route === 'smtp'
                     ? 'Option SMTP selects the outbound relay. <code>[smtp]</code> is its username and <code>[smtp_name]</code> is its label.'
                     : route === 'vmta'
@@ -771,16 +771,16 @@
         if (barEl) barEl.style.width = `${pct}%`;
         if (descEl) descEl.textContent = `${passed} of ${checks.length} setup checks complete`;
 
-        const cloudShellLocked = optionSelect.value === 'cloud_shell';
+        const cloudShellMode = optionSelect.value === 'cloud_shell';
         const cloudShellAccountCount = availableSelect.options.length + selectedSelect.options.length;
         const emptyAccountsHint = byId('cloud-shell-account-empty');
-        if (emptyAccountsHint) emptyAccountsHint.hidden = !cloudShellLocked || cloudShellAccountCount > 0;
-        const canDispatch = !cloudShellLocked && page.dataset.senderConfigured === 'true' && page.dataset.canSend === 'true' && projected <= maxMessages;
+        if (emptyAccountsHint) emptyAccountsHint.hidden = !cloudShellMode || cloudShellAccountCount > 0;
+        const canDispatch = (!cloudShellMode || cloudShellAccountCount > 0) && (cloudShellMode || page.dataset.senderConfigured === 'true') && page.dataset.canSend === 'true' && projected <= maxMessages;
         const sendBtn = byId('send-global-test');
         if (sendBtn) {
             sendBtn.disabled = !canDispatch;
-            sendBtn.title = cloudShellLocked
-                ? cloudShellHandoffUnavailableMessage
+            sendBtn.title = (cloudShellMode && cloudShellAccountCount === 0)
+                ? 'Link and authorize a Cloud Shell account first.'
                 : projected > maxMessages
                 ? `Reduce this run to ${maxMessages} messages or fewer.`
                 : page.dataset.canSend !== 'true' ? 'Your role cannot dispatch Global Tests.' : '';
@@ -1160,21 +1160,16 @@
 
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
-        if (optionSelect.value === 'cloud_shell') {
-            const message = cloudShellHandoffUnavailableMessage;
-            setStatus(message, 'warning');
-            showToast(message, 'warning');
-            return;
-        }
+        const isCloudShell = optionSelect.value === 'cloud_shell';
         const emailTests = parsedEmailLines();
         const serverIds = [...serverSelect.selectedOptions].map((option) => option.value);
         const ipIds = [...selectedSelect.options].map((option) => option.value);
         const repeatValue = Math.max(1, Number(byId('repeat').value || 1));
 
-        if (emailTests.length === 0 || !getHeader().trim() || serverIds.length === 0 || ipIds.length === 0) {
+        if (emailTests.length === 0 || !getHeader().trim() || (!isCloudShell && serverIds.length === 0) || ipIds.length === 0) {
             const message = emailTests.length === 0 ? 'Enter at least one test email.'
                 : !getHeader().trim() ? 'Enter a message header.'
-                    : serverIds.length === 0 ? 'Select at least one server.' : 'Move at least one route into Selected.';
+                    : (!isCloudShell && serverIds.length === 0) ? 'Select at least one server.' : (isCloudShell ? 'Move at least one Cloud Shell account into Selected.' : 'Move at least one route into Selected.');
             setStatus(message, 'warning');
             showToast(message, 'warning');
             return;

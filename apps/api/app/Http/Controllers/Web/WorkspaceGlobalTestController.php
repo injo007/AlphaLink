@@ -8,6 +8,8 @@ use App\Models\ManagedServerIp;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCampaignNegative;
+use App\Models\WorkspaceCloudShellAccount;
+use App\Services\CloudShell\CloudShellDirectTestSender;
 use App\Models\WorkspaceCampaignTestAddress;
 use App\Services\Authorization\WorkspaceAccess;
 use App\Services\Campaigns\AlphaLinkCampaignSendCatalog;
@@ -137,16 +139,21 @@ class WorkspaceGlobalTestController extends Controller
         AlphaLinkGlobalTestReverseDnsResolver $rdnsResolver,
         AlphaLinkGlobalTestRunner $runner,
         AlphaLinkGlobalTestNativeSender $nativeSender,
+        CloudShellDirectTestSender $cloudShellSender,
     ): JsonResponse {
         $workspace = $this->workspaceFor($request->user(), $workspace);
         abort_unless(in_array((string) $workspace->pivot->role, self::SENDING_ROLES, true), 403);
         $cloudShellRequested = in_array(strtolower((string) $request->input('transport', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true)
             || in_array(strtolower((string) $request->input('option', '')), ['cs', 'cloud-shell', 'cloud_shell', 'cloudshell'], true);
         if ($cloudShellRequested) {
-            return response()->json([
-                'message' => 'The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink did not submit this test.',
-                'capability' => 'handoff_unconfigured',
-            ], 422);
+            if (! config('cloud-shell.direct_send_enabled', false)) {
+                return response()->json([
+                    'message' => 'The selected PMTA server is not wired to a Cloud Shell route. Selecting an account does not provision a PMTA handoff, so AlphaLink did not submit this test.',
+                    'capability' => 'handoff_unconfigured',
+                ], 422);
+            }
+
+            return $this->runCloudShellDirectTest($request, $workspace, $cloudShellSender);
         }
         $data = $request->validate([
             'return_path' => ['nullable', 'string'],
@@ -400,6 +407,73 @@ class WorkspaceGlobalTestController extends Controller
             'negative' => $negativePath,
             'artisan' => base_path('artisan'),
         ];
+    }
+
+    private function runCloudShellDirectTest(Request $request, Workspace $workspace, CloudShellDirectTestSender $sender): JsonResponse
+    {
+        $data = $request->validate([
+            'return_path' => ['nullable', 'string'],
+            'email_test' => ['required', 'array', 'min:1'],
+            'email_test.*' => ['required', 'string', 'max:320'],
+            'header' => ['required', 'string'],
+            'body' => ['nullable', 'string'],
+            'ips' => ['required', 'array', 'min:1'],
+            'ips.*' => ['required', 'uuid', 'distinct'],
+            'placeholder_combination' => ['nullable', 'boolean'],
+            'placeholder_all_combination' => ['nullable', 'boolean'],
+            'placeholders' => ['nullable', 'array', 'min:1'],
+            'placeholders.*.data' => ['required_with:placeholders', 'array'],
+            'placeholders.*.data.*' => ['required', 'string'],
+            'placeholders.*.rotate_every' => ['required_with:placeholders', 'integer', 'min:1'],
+            'repeat' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $header = base64_decode($data['header'], true);
+        $body = base64_decode((string) ($data['body'] ?? ''), true);
+        if ($header === false || trim($header) === '') {
+            throw ValidationException::withMessages(['header' => 'Enter a valid message header.']);
+        }
+        if ($body === false) {
+            throw ValidationException::withMessages(['body' => 'The message body is not valid encoded text.']);
+        }
+
+        $accountIds = array_map('strval', $data['ips']);
+        $accounts = WorkspaceCloudShellAccount::query()
+            ->where('workspace_id', $workspace->getKey())
+            ->where('user_id', $request->user()->getKey())
+            ->where('authorization_status', 'authorized')
+            ->whereIn('id', $accountIds)
+            ->get();
+        if ($accounts->count() !== count($accountIds)) {
+            throw ValidationException::withMessages(['ips' => 'Select authorized Cloud Shell accounts linked to your user in this workspace.']);
+        }
+
+        $result = $sender->send($workspace, $request->user(), $data, $accounts, $header, (string) $body);
+        if ($result['output'] !== '') {
+            $log = $workspace->globalTestLogs()->create([
+                'actor_user_id' => $request->user()->getKey(),
+                'data' => [
+                    'return_path' => $data['return_path'] ?? null,
+                    'email_tests' => $data['email_test'],
+                    'domain' => null,
+                    'negative' => null,
+                    'header' => $data['header'],
+                    'body' => $data['body'] ?? '',
+                    'placeholder_combination' => (bool) ($data['placeholder_combination'] ?? false),
+                    'placeholder_all_combination' => (bool) ($data['placeholder_all_combination'] ?? false),
+                    'placeholders' => $data['placeholders'] ?? [],
+                    'mta' => 'cloud_shell',
+                    'type' => 'cloud_shell',
+                    'servers' => [],
+                    'ips' => $accountIds,
+                ],
+                'output' => $result['output'],
+            ]);
+
+            return response()->json(['data' => $result['output'], 'log_id' => $log->getKey()]);
+        }
+
+        return response()->json(['data' => trim('Could Not Send '.$result['error'])], 400);
     }
 
     private function pmtaPort(Workspace $workspace): ?int

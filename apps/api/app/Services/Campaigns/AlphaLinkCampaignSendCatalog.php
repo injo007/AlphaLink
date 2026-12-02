@@ -405,12 +405,18 @@ class AlphaLinkCampaignSendCatalog
                     ->values();
             }
         } elseif ($route === 'cloud_shell') {
+            $directSendEnabled = (bool) config('cloud-shell.direct_send_enabled', false);
             $cloudShellAccounts = WorkspaceCloudShellAccount::query()
                 ->where('workspace_id', $workspace->getKey())
                 ->where('user_id', $user->getKey())
                 ->where('authorization_status', 'authorized')
-                ->whereIn('managed_server_id', $servers->pluck('id'))
-                ->when($selectedServerIds !== [], fn (Builder $query) => $query->whereIn('managed_server_id', $selectedServerIds))
+                ->when(
+                    $selectedServerIds !== [],
+                    fn (Builder $query) => $query->whereIn('managed_server_id', $selectedServerIds),
+                    fn (Builder $query) => $directSendEnabled
+                        ? $query->where(fn (Builder $inner) => $inner->whereNull('managed_server_id')->orWhereIn('managed_server_id', $servers->pluck('id')))
+                        : $query->whereIn('managed_server_id', $servers->pluck('id')),
+                )
                 ->orderBy('email')
                 ->get(['id', 'email', 'managed_server_id', 'authorization_status', 'environment_state', 'environment_observed_at']);
         }

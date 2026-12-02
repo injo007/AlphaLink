@@ -120,11 +120,9 @@ class AppFrontendProxySettingsTest extends TestCase
             ->assertSee('Enable Cloudflare proxy')
             ->assertDontSee('synthetic-cloudflare-token');
 
-        $updateUrl = route('console.app-settings.frontend-proxy.update', [
-            $this->workspace->getKey(),
-            $this->provider->getKey(),
-        ]);
+        $updateUrl = route('console.app-settings.frontend-proxy.update', $this->workspace->getKey());
         $this->post($updateUrl, [
+            'frontend_proxy_provider_id' => $this->provider->getKey(),
             'enabled' => '1',
         ])->assertRedirect();
 
@@ -133,6 +131,7 @@ class AppFrontendProxySettingsTest extends TestCase
             ->assertSee('PROXY ON');
 
         $this->post($updateUrl, [
+            'frontend_proxy_provider_id' => $this->provider->getKey(),
             'enabled' => '0',
         ])->assertRedirect();
 
@@ -160,26 +159,10 @@ class AppFrontendProxySettingsTest extends TestCase
         $this->workspace->users()->attach($admin->getKey(), ['role' => 'admin']);
         Http::fake();
 
-        $this->actingAs($admin)->post(route('console.app-settings.frontend-proxy.update', [
-            $this->workspace->getKey(),
-            $this->provider->getKey(),
-        ]), [
+        $this->actingAs($admin)->post(route('console.app-settings.frontend-proxy.update', $this->workspace->getKey()), [
+            'frontend_proxy_provider_id' => $this->provider->getKey(),
             'enabled' => '1',
         ])->assertForbidden();
-
-        Http::assertNothingSent();
-        $this->assertSame(0, AuditEvent::query()->count());
-    }
-
-    public function test_frontend_proxy_route_rejects_a_non_integer_provider_id(): void
-    {
-        Http::fake();
-
-        $this->actingAs($this->owner)
-            ->post('/app/workspaces/'.$this->workspace->getKey().'/settings/frontend-proxy/not-an-integer', [
-                'enabled' => '1',
-            ])
-            ->assertNotFound();
 
         Http::assertNothingSent();
         $this->assertSame(0, AuditEvent::query()->count());

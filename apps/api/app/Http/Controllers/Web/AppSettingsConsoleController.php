@@ -147,8 +147,7 @@ class AppSettingsConsoleController extends Controller
             if (blank($requestedProviderId) && $frontendProxyProviders->count() === 1) {
                 $requestedProviderId = $frontendProxyProviders->first()->getKey();
             }
-            $requestedProviderId = is_scalar($requestedProviderId) ? (string) $requestedProviderId : null;
-            $frontendProxyProvider = $frontendProxyProviders->firstWhere('id', $requestedProviderId);
+            $frontendProxyProvider = $frontendProxyProviders->firstWhere('id', (int) $requestedProviderId);
             $frontendProxyProviderId = $frontendProxyProvider?->getKey();
 
             if ($frontendProxyProviderId && $frontendProxyHost !== '') {
@@ -259,18 +258,17 @@ class AppSettingsConsoleController extends Controller
     public function updateFrontendProxy(
         Request $request,
         string $workspaceId,
-        string $providerId,
         AppFrontendProxyManager $frontendProxyManager,
     ): RedirectResponse {
         $workspace = $this->workspaceFor($request->user(), $workspaceId, true);
         abort_unless($request->user()->isOwner(), 403, 'Only the AlphaLink Owner can change the frontend proxy.');
-        abort_unless(ctype_digit($providerId), 404);
 
         $validated = $request->validate([
+            'frontend_proxy_provider_id' => ['required', 'integer', 'min:1'],
             'enabled' => ['required', 'boolean'],
         ]);
         $provider = DomainProvider::query()
-            ->whereKey($providerId)
+            ->whereKey((int) $validated['frontend_proxy_provider_id'])
             ->where('type', 'cloudflare')
             ->where('is_active', true)
             ->firstOrFail();

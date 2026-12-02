@@ -114,7 +114,7 @@
                                         <label for="frontend-proxy-provider" class="mr-2">Cloudflare account</label>
                                         <select id="frontend-proxy-provider" name="frontend_proxy_provider_id" class="form-control mr-2">
                                             @foreach ($frontendProxyProviders as $provider)
-                                                <option value="{{ $provider->id }}" @selected((string) $frontendProxyProviderId === (string) $provider->id)>
+                                                <option value="{{ $provider->id }}" @selected((int) $frontendProxyProviderId === (int) $provider->id)>
                                                     {{ $provider->name }}{{ $provider->workspace ? ' — '.$provider->workspace->name : ' — Shared' }}
                                                 </option>
                                             @endforeach
@@ -123,8 +123,9 @@
                                     </form>
                                 @endif
                                 @if ($frontendProxyProviderId)
-                                    <form action="{{ route('console.app-settings.frontend-proxy.update', [$workspace->id, $frontendProxyProviderId]) }}" method="POST">
+                                    <form action="{{ route('console.app-settings.frontend-proxy.update', $workspace->id) }}" method="POST">
                                         @csrf
+                                        <input type="hidden" name="frontend_proxy_provider_id" value="{{ $frontendProxyProviderId }}">
                                         <button type="submit" name="enabled" value="1" class="btn btn-primary mr-2" @disabled($frontendProxyError || $frontendProxyStatus === true)>
                                             Enable Cloudflare proxy
                                         </button>

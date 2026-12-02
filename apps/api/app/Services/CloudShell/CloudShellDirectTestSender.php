@@ -10,7 +10,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use phpseclib3\Crypt\RSA;
+use phpseclib3\Crypt\EC;
 use phpseclib3\Net\SSH2;
 use RuntimeException;
 use Throwable;
@@ -121,6 +121,7 @@ class CloudShellDirectTestSender
                 }
             } finally {
                 $ssh->disconnect();
+                $this->removePublicKey($session['access_token'], $session['public_key']);
             }
         }
 
@@ -147,7 +148,7 @@ class CloudShellDirectTestSender
         ];
     }
 
-    /** @return array{ssh: SSH2, ssh_host: string, ssh_port: int, ssh_username: string} */
+    /** @return array{ssh: SSH2, ssh_host: string, ssh_port: int, ssh_username: string, access_token: string, public_key: string} */
     protected function openSshSession(WorkspaceCloudShellAccount $account): array
     {
         $accessToken = $this->accountService->refreshIfNeeded($account);
@@ -166,13 +167,16 @@ class CloudShellDirectTestSender
             'last_error_code' => null,
         ])->save();
 
-        $rsa = RSA::createKey(2048);
-        $publicKey = $rsa->getPublicKey()->toString('OpenSSH', ['comment' => 'alphalink-cs-direct']);
+        $ec = EC::createKey('nistp256');
+        $keyParts = preg_split('/\s+/', trim($ec->getPublicKey()->toString('OpenSSH'))) ?: [];
+        $publicKey = implode(' ', array_slice($keyParts, 0, 2));
         $this->addPublicKey($accessToken, $publicKey);
 
         $ssh = new SSH2($sshHost, $sshPort, 15);
         $ssh->setTimeout(30);
-        if (! $ssh->login($sshUsername, $rsa)) {
+        if (! $ssh->login($sshUsername, $ec)) {
+            $this->removePublicKey($accessToken, $publicKey);
+
             throw new RuntimeException("SSH authentication to Cloud Shell ({$sshUsername}@{$sshHost}:{$sshPort}) failed.");
         }
 
@@ -181,6 +185,8 @@ class CloudShellDirectTestSender
             'ssh_host' => $sshHost,
             'ssh_port' => $sshPort,
             'ssh_username' => $sshUsername,
+            'access_token' => $accessToken,
+            'public_key' => $publicKey,
         ];
     }
 
@@ -235,6 +241,18 @@ class CloudShellDirectTestSender
         $operationName = (string) ($response->json('name') ?? '');
         if ($operationName !== '' && $response->json('done') !== true) {
             $this->pollOperation($accessToken, $operationName, 10);
+        }
+    }
+
+    protected function removePublicKey(string $accessToken, string $publicKey): void
+    {
+        try {
+            $endpoint = (string) config('cloud-shell.environment_endpoint').':removePublicKey';
+            Http::acceptJson()->withToken($accessToken)->timeout(10)->post($endpoint, [
+                'key' => $publicKey,
+            ]);
+        } catch (Throwable) {
+            // Best-effort cleanup of ephemeral session key.
         }
     }
 

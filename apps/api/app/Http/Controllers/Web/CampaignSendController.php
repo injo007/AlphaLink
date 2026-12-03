@@ -7,9 +7,9 @@ use App\Jobs\ProcessCampaignSendRun;
 use App\Models\AuditEvent;
 use App\Models\Campaign;
 use App\Models\CampaignDeliveryAttempt;
-use App\Models\Contact;
 use App\Models\CampaignRecipientSnapshot;
 use App\Models\CampaignSendRun;
+use App\Models\Contact;
 use App\Services\Authorization\WorkspaceAccess;
 use App\Services\Campaigns\AlphaLinkCampaignSendCatalog;
 use App\Services\Campaigns\CampaignAutoFailoverService;
@@ -18,6 +18,7 @@ use App\Services\Campaigns\PrepareCampaignSendRun;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class CampaignSendController extends Controller
@@ -300,7 +301,7 @@ class CampaignSendController extends Controller
 
         $sendRun = $campaign->sendRuns->first();
         if ($sendRun && in_array($sendRun->state, ['running', 'paused'], true)) {
-            if (\Illuminate\Support\Facades\Cache::add('pmta_failover_poll:'.$sendRun->getKey(), 1, 4)) {
+            if (Cache::add('pmta_failover_poll:'.$sendRun->getKey(), 1, 4)) {
                 $failoverService->inspectPmtaQueues($sendRun);
                 $sendRun->refresh();
             }
@@ -472,5 +473,47 @@ class CampaignSendController extends Controller
         $result = $failoverService->restoreDomain($sendRun, $data['domain']);
 
         return response()->json($result);
+    }
+
+    public function restoreAllDomains(
+        Request $request,
+        string $workspace,
+        string $campaign,
+        CampaignAutoFailoverService $failoverService,
+    ): JsonResponse {
+        $workspace = app(WorkspaceAccess::class)->find($request->user(), $workspace, ['owner', 'admin', 'operator']);
+
+        $campaign = Campaign::query()
+            ->where('workspace_id', $workspace->getKey())
+            ->whereKey($campaign)
+            ->with(['sendRuns' => fn ($q) => $q->latest('created_at')->limit(1)])
+            ->firstOrFail();
+
+        $sendRun = $campaign->sendRuns->first();
+        abort_unless($sendRun, 404, 'No send run found for this campaign.');
+
+        return response()->json($failoverService->restoreAllDomains($sendRun));
+    }
+
+    public function clearTelemetryEvents(
+        Request $request,
+        string $workspace,
+        string $campaign,
+        CampaignAutoFailoverService $failoverService,
+    ): JsonResponse {
+        $workspace = app(WorkspaceAccess::class)->find($request->user(), $workspace, ['owner', 'admin', 'operator']);
+
+        $campaign = Campaign::query()
+            ->where('workspace_id', $workspace->getKey())
+            ->whereKey($campaign)
+            ->with(['sendRuns' => fn ($q) => $q->latest('created_at')->limit(1)])
+            ->firstOrFail();
+
+        $sendRun = $campaign->sendRuns->first();
+        abort_unless($sendRun, 404, 'No send run found for this campaign.');
+
+        $failoverService->clearEvents($sendRun);
+
+        return response()->json(['cleared' => true, 'message' => 'Failover log cleared.']);
     }
 }

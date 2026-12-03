@@ -164,7 +164,10 @@ class CampaignSendMessageBuilder
             'from_assets' => $fromAssets,
             'subject_assets' => $subjectAssets,
             'negative_path' => $negativePath,
-            'placeholder_rows' => (array) ($setup['placeholder_inputs'] ?? $setup['placeholders'] ?? []),
+            'placeholder_rows' => $this->filterDisabledPlaceholderRows(
+                (array) ($setup['placeholder_inputs'] ?? $setup['placeholders'] ?? []),
+                app(CampaignAutoFailoverService::class)->disabledPlaceholderDomains($run, $setup),
+            ),
             'header_template' => $this->headerTemplate((string) ($revision->payload['header'] ?? '')),
             'body_template' => (string) ($revision->payload['body'] ?? $revision->payload['html_body'] ?? ''),
             'return_path' => (string) ($revision->payload['return_path'] ?? ''),
@@ -560,6 +563,51 @@ class CampaignSendMessageBuilder
         return collect($ids)->map(fn (int $id): ?array => $assets->has($id)
             ? ['id' => $id, 'value' => (string) $assets->get($id)->value]
             : null)->filter()->values()->all();
+    }
+
+    /**
+     * @param  array<int, mixed>  $rows
+     * @param  list<string>  $disabledDomains
+     * @return array<int, mixed>
+     */
+    private function filterDisabledPlaceholderRows(array $rows, array $disabledDomains): array
+    {
+        if ($disabledDomains === [] || $rows === []) {
+            return $rows;
+        }
+
+        $failoverService = app(CampaignAutoFailoverService::class);
+        $matchesDisabled = static function (string $line) use ($disabledDomains, $failoverService): bool {
+            foreach ($disabledDomains as $disabledDomain) {
+                if ($failoverService->lineMatchesDomain($line, $disabledDomain)) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        foreach ($rows as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            if (is_array($row['data'] ?? null)) {
+                $rows[$index]['data'] = array_values(array_filter(
+                    $row['data'],
+                    static fn ($line): bool => ! $matchesDisabled((string) $line),
+                ));
+            }
+            if (is_string($row['data_text'] ?? null)) {
+                $lines = preg_split('/\r\n|\r|\n/', $row['data_text']) ?: [];
+                $kept = array_values(array_filter(
+                    $lines,
+                    static fn (string $line): bool => trim($line) !== '' && ! $matchesDisabled($line),
+                ));
+                $rows[$index]['data_text'] = implode("\n", $kept);
+            }
+        }
+
+        return $rows;
     }
 
     private function headerTemplate(string $header): string

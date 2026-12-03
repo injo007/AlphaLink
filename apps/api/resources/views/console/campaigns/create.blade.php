@@ -7,7 +7,7 @@
         $editingCampaign = $editingCampaign ?? null;
         $preparingCampaign = $preparingCampaign ?? null;
         $savedContent = $editingCampaign?->latestRevision?->payload ?? [];
-        $savedSetup = $savedContent['send_setup'] ?? null;
+        $savedSetup = $savedSetupOverride ?? ($savedContent['send_setup'] ?? null);
         $selectedOfferAssets = $editingCampaign
             ? ($savedOfferAssets ?? [])
             : ($sendOptions['offers']->firstWhere('id', (int) old('send_setup.offer_id', 0))['assets'] ?? []);

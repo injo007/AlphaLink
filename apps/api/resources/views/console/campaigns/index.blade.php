@@ -330,7 +330,7 @@
                                     @endif
                                     @unless ($showOperatorCampaigns)
                                         <button type="button" class="btn btn-link btn-sm campaign-register-icon-action" data-campaign-statistics-toggle data-campaign-id="{{ $campaign->id }}" aria-expanded="false" aria-controls="campaign-statistics-{{ $campaign->id }}" data-statistics-url="{{ route('console.campaign-statistics.index', [$workspace->id, 'campaign_id' => $campaign->id, 'from' => $from->toDateString(), 'to' => $to->toDateString(), 'inline' => 1]) }}" title="Show campaign statistics and focus analytics" aria-label="Show statistics for {{ $campaign->name }}"><i class="fas fa-chart-bar" aria-hidden="true"></i></button>
-                                        <button type="button" class="btn btn-link btn-sm campaign-register-icon-action" data-campaign-telemetry-toggle data-campaign-id="{{ $campaign->id }}" aria-expanded="false" aria-controls="campaign-telemetry-{{ $campaign->id }}" data-telemetry-url="{{ route('console.campaigns.telemetry', [$workspace->id, $campaign->id]) }}" data-restore-url="{{ route('console.campaigns.telemetry.restore-domain', [$workspace->id, $campaign->id]) }}" title="Live Telemetry & Failover Process" aria-label="Show live telemetry for {{ $campaign->name }}"><i class="fas fa-heartbeat text-info" aria-hidden="true"></i></button>
+                                        <button type="button" class="btn btn-link btn-sm campaign-register-icon-action" data-campaign-telemetry-toggle data-campaign-id="{{ $campaign->id }}" aria-expanded="false" aria-controls="campaign-telemetry-{{ $campaign->id }}" data-telemetry-url="{{ route('console.campaigns.telemetry', [$workspace->id, $campaign->id]) }}" data-restore-url="{{ route('console.campaigns.telemetry.restore-domain', [$workspace->id, $campaign->id]) }}" data-restore-all-url="{{ route('console.campaigns.telemetry.restore-all', [$workspace->id, $campaign->id]) }}" data-clear-events-url="{{ route('console.campaigns.telemetry.clear-events', [$workspace->id, $campaign->id]) }}" title="Live Telemetry & Failover Process" aria-label="Show live telemetry for {{ $campaign->name }}"><i class="fas fa-heartbeat text-info" aria-hidden="true"></i></button>
                                     @endunless
                                     @if ($canOperateCampaigns)
                                         @if ($campaign->kind === 'marketing' && ($register['configured'] ?? false))
@@ -1812,7 +1812,7 @@
 
             const escapeHtml = str => String(str ?? '').replace(/[&<>'"]/g, tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag));
 
-            const renderCampaignTelemetry = (target, data, restoreUrl) => {
+            const renderCampaignTelemetry = (target, data, restoreUrl, restoreAllUrl, clearEventsUrl) => {
                 target.replaceChildren();
 
                 const container = document.createElement('div');
@@ -1913,10 +1913,37 @@
                 const domainCard = document.createElement('div');
                 domainCard.className = 'h-100 campaign-telemetry-card';
                 domainCard.innerHTML = `
-                    <div class="px-3 py-2 font-weight-bold campaign-telemetry-card-header">
-                        <i class="fas fa-network-wired text-primary mr-1"></i> Assigned Domains &amp; Rotation Status
+                    <div class="px-3 py-2 font-weight-bold campaign-telemetry-card-header d-flex align-items-center justify-content-between">
+                        <div><i class="fas fa-network-wired text-primary mr-1"></i> Assigned Domains &amp; Rotation Status</div>
+                        ${disabledCount > 0 && restoreAllUrl ? '<button type="button" class="btn btn-outline-success btn-sm py-0 px-2" data-telemetry-restore-all>Restore All</button>' : ''}
                     </div>
                 `;
+                const restoreAllBtn = domainCard.querySelector('[data-telemetry-restore-all]');
+                if (restoreAllBtn) {
+                    restoreAllBtn.addEventListener('click', async () => {
+                        restoreAllBtn.disabled = true;
+                        restoreAllBtn.textContent = 'Restoring…';
+                        try {
+                            const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+                            const resp = await fetch(restoreAllUrl, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Accept': 'application/json',
+                                    'X-CSRF-TOKEN': csrf,
+                                    'X-Requested-With': 'XMLHttpRequest'
+                                },
+                                body: JSON.stringify({})
+                            });
+                            if (!resp.ok) throw new Error('Bulk restore failed');
+                            target.dispatchEvent(new CustomEvent('telemetry:refresh'));
+                        } catch (_) {
+                            alert('Could not restore all domains. Please try again.');
+                            restoreAllBtn.disabled = false;
+                            restoreAllBtn.textContent = 'Restore All';
+                        }
+                    });
+                }
                 const domainBody = document.createElement('div');
                 domainBody.className = 'card-body p-0';
                 domainBody.style.maxHeight = '240px';
@@ -1997,18 +2024,46 @@
                 colEvents.className = 'col-md-7 mb-2';
                 const eventCard = document.createElement('div');
                 eventCard.className = 'h-100 campaign-telemetry-card';
+                const events = data.events || [];
                 eventCard.innerHTML = `
                     <div class="px-3 py-2 font-weight-bold campaign-telemetry-card-header d-flex align-items-center justify-content-between">
                         <div><i class="fas fa-history text-info mr-1"></i> Automated Failover Process Log</div>
-                        <small class="text-muted">Real-time circuit breaker audit</small>
+                        <div class="d-flex align-items-center" style="gap: 8px;">
+                            <small class="text-muted">Real-time circuit breaker audit</small>
+                            ${events.length > 0 && clearEventsUrl ? '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-telemetry-clear-log>Clear Log</button>' : ''}
+                        </div>
                     </div>
                 `;
+                const clearLogBtn = eventCard.querySelector('[data-telemetry-clear-log]');
+                if (clearLogBtn) {
+                    clearLogBtn.addEventListener('click', async () => {
+                        clearLogBtn.disabled = true;
+                        clearLogBtn.textContent = 'Clearing…';
+                        try {
+                            const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+                            const resp = await fetch(clearEventsUrl, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Accept': 'application/json',
+                                    'X-CSRF-TOKEN': csrf,
+                                    'X-Requested-With': 'XMLHttpRequest'
+                                },
+                                body: JSON.stringify({})
+                            });
+                            if (!resp.ok) throw new Error('Clear log failed');
+                            target.dispatchEvent(new CustomEvent('telemetry:refresh'));
+                        } catch (_) {
+                            alert('Could not clear failover log. Please try again.');
+                            clearLogBtn.disabled = false;
+                            clearLogBtn.textContent = 'Clear Log';
+                        }
+                    });
+                }
                 const eventBody = document.createElement('div');
                 eventBody.className = 'card-body p-2';
                 eventBody.style.maxHeight = '240px';
                 eventBody.style.overflowY = 'auto';
-
-                const events = data.events || [];
                 if (events.length === 0) {
                     eventBody.innerHTML = `
                         <div class="text-center py-4 text-muted small">
@@ -2165,7 +2220,13 @@
                         });
                         if (!response.ok) throw new Error('Telemetry not available');
                         const data = await response.json();
-                        renderCampaignTelemetry(target, data, button.dataset.restoreUrl);
+                        renderCampaignTelemetry(
+                            target,
+                            data,
+                            button.dataset.restoreUrl,
+                            button.dataset.restoreAllUrl,
+                            button.dataset.clearEventsUrl,
+                        );
                     } catch (_) {
                         target.innerHTML = '<div class="text-danger p-2">Live telemetry could not be loaded. Please retry.</div>';
                     }

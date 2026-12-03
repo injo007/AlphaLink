@@ -5,7 +5,9 @@ namespace App\Services\Campaigns;
 use App\Jobs\ProcessCampaignSendRun;
 use App\Models\CampaignSendRun;
 use App\Models\ManagedServer;
+use App\Models\ManagedServerIp;
 use App\Models\ManagedServerMta;
+use App\Models\PmtaSmtpConfig;
 use App\Models\Workspace;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -88,6 +90,7 @@ class CampaignAutoFailoverService
         string $errorText,
         ?ManagedServer $server = null,
         int $increment = 1,
+        bool $dispatchContinuation = true,
     ): array {
         if (! $this->isEnabled($run)) {
             return ['triggered' => false, 'domain' => $domain, 'action' => null, 'message' => 'Auto-failover disabled'];
@@ -113,7 +116,7 @@ class CampaignAutoFailoverService
         $run->save();
 
         if ($errorCounts[$domain] >= $threshold) {
-            return $this->triggerFailover($run, $domain, $errorText, $server);
+            return $this->triggerFailover($run, $domain, $errorText, $server, $dispatchContinuation);
         }
 
         return [
@@ -134,14 +137,11 @@ class CampaignAutoFailoverService
         string $domain,
         string $errorText,
         ?ManagedServer $server = null,
+        bool $dispatchContinuation = true,
     ): array {
         $domain = strtolower(trim($domain));
-        $originalState = $run->state;
 
-        // 1. PAUSE send run
-        $run->update(['state' => 'paused']);
-
-        // 2. PURGE in-flight spool messages in PMTA if configured
+        // 1. PURGE in-flight spool messages in PMTA if configured
         $purgedSpool = false;
         $purgeConfigured = (bool) data_get($run->execution_options, 'failover_purge_spool', true);
         if ($purgeConfigured && $server instanceof ManagedServer) {
@@ -163,18 +163,25 @@ class CampaignAutoFailoverService
             }
         }
 
-        // 3. REMOVE DOMAIN from active placeholder & routing pool
+        // 2. REMOVE DOMAIN / VMTA from active placeholder & routing pool without pausing while healthy routes remain
         $disabledDomains = $this->getDisabledDomains($run);
-        if (! in_array($domain, $disabledDomains, true)) {
+        if ($domain !== '' && ! in_array($domain, $disabledDomains, true)) {
             $disabledDomains[] = $domain;
         }
+
+        $options = $run->execution_options ?? [];
+        $options['disabled_domains'] = $disabledDomains;
+        $removalSummary = $this->recordDomainRemovalOverrides($run, $domain, $options);
 
         $allConfiguredDomains = $this->extractConfiguredDomains($run);
         $remainingDomains = array_values(array_diff($allConfiguredDomains, $disabledDomains));
         $remainingCount = count($remainingDomains);
+        $hasSelectedRoutes = ! $removalSummary['had_ip_ids'] || count($removalSummary['remaining_ip_ids']) > 0;
+        $canContinue = $remainingCount > 0 && $hasSelectedRoutes;
 
-        // 4. LOG EVENT
+        // 3. LOG EVENT
         $events = $this->getFailoverEvents($run);
+        $removedIpCount = count($removalSummary['removed_ip_ids']);
         $event = [
             'id' => (string) Str::uuid(),
             'timestamp' => now()->toIso8601String(),
@@ -183,26 +190,29 @@ class CampaignAutoFailoverService
             'server_ip' => $server?->ip_address ?? '',
             'error_sample' => Str::limit($errorText, 200),
             'purged_spool' => $purgedSpool,
+            'removed_ip_ids' => $removalSummary['removed_ip_ids'],
             'remaining_domains' => $remainingDomains,
             'remaining_count' => $remainingCount,
             'action' => 'domain_removed',
-            'message' => "Deferred threshold reached for {$domain}. PMTA queue purged: ".($purgedSpool ? 'Yes' : 'No').". Removed from [domain] pool. Remaining active domains: {$remainingCount}.",
+            'message' => "Deferred threshold reached for {$domain}. PMTA queue purged: ".($purgedSpool ? 'Yes' : 'No').". Removed {$removedIpCount} route(s) and matching placeholders. Remaining active domains: {$remainingCount}.",
         ];
         array_unshift($events, $event);
 
-        $options = $run->execution_options ?? [];
-        $options['disabled_domains'] = $disabledDomains;
         $options['failover_events'] = array_slice($events, 0, 50); // Keep last 50 events
         $run->execution_options = $options;
         $run->save();
 
-        // 5. RESUME or HALT
+        // 4. KEEP RUNNING with healthy domains, or PAUSE if none remain / operator paused
         $manualPause = (bool) data_get($run->fresh()->execution_options, 'operator_paused', false);
-        if ($remainingCount > 0 && ! $manualPause) {
-            $run->update(['state' => 'running']);
-            ProcessCampaignSendRun::dispatch($run->getKey());
+        if ($canContinue && ! $manualPause) {
+            if ($run->state === 'paused') {
+                $run->update(['state' => 'running']);
+            }
+            if ($dispatchContinuation) {
+                ProcessCampaignSendRun::dispatch($run->getKey());
+            }
             $action = 'resumed_with_remaining';
-            $msg = "Domain {$domain} removed from rotation. Send resumed with {$remainingCount} healthy domains.";
+            $msg = "Domain {$domain} removed from rotation. Send continuing with {$remainingCount} healthy domains.";
         } else {
             $run->update(['state' => 'paused']);
             $action = $manualPause ? 'paused_by_operator' : 'paused_all_disabled';
@@ -253,6 +263,11 @@ class CampaignAutoFailoverService
         ];
 
         $options = $run->execution_options ?? [];
+        unset(
+            $options['failover_removed_ip_ids'][$domain],
+            $options['failover_removed_placeholders'][$domain],
+            $options['failover_removed_setup_domain'][$domain],
+        );
         $options['disabled_domains'] = $disabledDomains;
         $options['domain_error_counts'] = $errorCounts;
         $options['failover_events'] = array_slice($events, 0, 50);
@@ -268,11 +283,71 @@ class CampaignAutoFailoverService
     }
 
     /**
+     * Restore all disabled domains back into rotation.
+     *
+     * @return array{restored_count: int, message: string}
+     */
+    public function restoreAllDomains(CampaignSendRun $run): array
+    {
+        $disabledDomains = $this->getDisabledDomains($run);
+        if ($disabledDomains === []) {
+            return ['restored_count' => 0, 'message' => 'No disabled domains to restore.'];
+        }
+
+        $restoredCount = count($disabledDomains);
+        $options = $run->execution_options ?? [];
+        $options['disabled_domains'] = [];
+        $options['domain_error_counts'] = [];
+        unset(
+            $options['failover_removed_ip_ids'],
+            $options['failover_removed_placeholders'],
+            $options['failover_removed_setup_domain'],
+        );
+
+        $events = $this->getFailoverEvents($run);
+        array_unshift($events, [
+            'id' => (string) Str::uuid(),
+            'timestamp' => now()->toIso8601String(),
+            'domain' => implode(', ', $disabledDomains),
+            'server_name' => 'Operator',
+            'server_ip' => '',
+            'error_sample' => 'Bulk operator restore',
+            'purged_spool' => false,
+            'remaining_domains' => $this->extractConfiguredDomains($run),
+            'remaining_count' => count($this->extractConfiguredDomains($run)),
+            'action' => 'bulk_restored',
+            'message' => "Restored {$restoredCount} domain(s) to rotation by operator.",
+        ]);
+        $options['failover_events'] = array_slice($events, 0, 50);
+
+        $run->execution_options = $options;
+        $run->save();
+
+        if ($run->state === 'paused' && ! (bool) data_get($run->execution_options, 'operator_paused', false)) {
+            $run->update(['state' => 'running']);
+            ProcessCampaignSendRun::dispatch($run->getKey());
+        }
+
+        return ['restored_count' => $restoredCount, 'message' => "Restored {$restoredCount} domain(s) to rotation."];
+    }
+
+    /**
+     * Clear failover log events from the send run's live telemetry.
+     */
+    public function clearEvents(CampaignSendRun $run): void
+    {
+        $options = $run->execution_options ?? [];
+        $options['failover_events'] = [];
+        $run->execution_options = $options;
+        $run->save();
+    }
+
+    /**
      * Inspect PMTA queues on campaign servers for deferral/limitation errors.
      *
      * @return list<array{domain: string, queue: string, error: string, count: int}>
      */
-    public function inspectPmtaQueues(CampaignSendRun $run): array
+    public function inspectPmtaQueues(CampaignSendRun $run, bool $dispatchContinuation = true): array
     {
         if (! $this->isEnabled($run)) {
             return [];
@@ -338,7 +413,7 @@ class CampaignAutoFailoverService
                                     'error' => $qError,
                                     'count' => $qCount,
                                 ];
-                                $this->recordAttemptError($run, $targetKey, $qError, $server, $qCount);
+                                $this->recordAttemptError($run, $targetKey, $qError, $server, $qCount, $dispatchContinuation);
                             }
                         }
                     }
@@ -506,7 +581,7 @@ class CampaignAutoFailoverService
                     'error' => $entry['error'],
                     'count' => 1,
                 ];
-                $this->recordAttemptError($run, $entry['vmta'], $entry['error'], $server, 1);
+                $this->recordAttemptError($run, $entry['vmta'], $entry['error'], $server, 1, $dispatchContinuation);
             }
         }
 
@@ -572,6 +647,361 @@ class CampaignAutoFailoverService
         }
 
         return array_values(array_unique(array_filter($domains)));
+    }
+
+    /**
+     * Apply active failover domain/VMTA/placeholder removals onto a campaign's
+     * send_setup array for UI display (Edit Campaign) and send execution.
+     *
+     * @param  array<string, mixed>  $setup
+     * @return array<string, mixed>
+     */
+    public function applyFailoverOverridesToSetup(CampaignSendRun $run, array $setup): array
+    {
+        $disabledTargets = $this->getDisabledDomains($run);
+        if ($disabledTargets === []) {
+            return $setup;
+        }
+
+        $placeholderTargets = $this->disabledPlaceholderDomains($run, $setup);
+        $routeMeta = $this->resolveRouteMetaByChoiceId($run, $setup);
+        $removedIpIdsByTarget = (array) data_get($run->execution_options, 'failover_removed_ip_ids', []);
+        $explicitlyRemovedIds = [];
+        foreach ($disabledTargets as $target) {
+            foreach ((array) ($removedIpIdsByTarget[$target] ?? []) as $id) {
+                $explicitlyRemovedIds[(string) $id] = true;
+            }
+        }
+
+        if (isset($setup['ip_ids']) && is_array($setup['ip_ids'])) {
+            $remainingIpIds = [];
+            foreach ($setup['ip_ids'] as $choiceId) {
+                $idStr = (string) $choiceId;
+                if (isset($explicitlyRemovedIds[$idStr])) {
+                    continue;
+                }
+                $meta = $routeMeta[$idStr] ?? null;
+                if ($meta !== null && $this->routeMetaMatchesTargets($meta, $disabledTargets)) {
+                    continue;
+                }
+                $remainingIpIds[] = $choiceId;
+            }
+            $setup['ip_ids'] = array_values($remainingIpIds);
+        }
+
+        if ($placeholderTargets !== [] && isset($setup['placeholders']) && is_array($setup['placeholders'])) {
+            foreach ($setup['placeholders'] as $rowIndex => $row) {
+                if (! is_array($row) || ! is_array($row['data'] ?? null)) {
+                    continue;
+                }
+                $setup['placeholders'][$rowIndex]['data'] = array_values(array_filter(
+                    $row['data'],
+                    fn ($line): bool => ! $this->matchesAnyLineDomain((string) $line, $placeholderTargets),
+                ));
+            }
+        }
+
+        if ($placeholderTargets !== [] && isset($setup['placeholder_inputs']) && is_array($setup['placeholder_inputs'])) {
+            foreach ($setup['placeholder_inputs'] as $rowIndex => $row) {
+                if (! is_array($row) || ! is_string($row['data_text'] ?? null)) {
+                    continue;
+                }
+                $lines = preg_split('/\r\n|\r|\n/', $row['data_text']) ?: [];
+                $kept = array_values(array_filter(
+                    $lines,
+                    fn (string $line): bool => trim($line) !== '' && ! $this->matchesAnyLineDomain($line, $placeholderTargets),
+                ));
+                $setup['placeholder_inputs'][$rowIndex]['data_text'] = implode("\n", $kept);
+            }
+        }
+
+        $currentSetupDomain = $this->normalizeDomain((string) ($setup['domain'] ?? ''));
+        if ($currentSetupDomain !== '' && $this->matchesAnyDomain($currentSetupDomain, $placeholderTargets)) {
+            $fallbackDomain = '';
+            foreach ((array) ($setup['ip_ids'] ?? []) as $remainingId) {
+                $candidate = $routeMeta[(string) $remainingId]['domain'] ?? '';
+                if ($candidate !== '') {
+                    $fallbackDomain = $candidate;
+                    break;
+                }
+            }
+            $setup['domain'] = $fallbackDomain;
+        }
+
+        return $setup;
+    }
+
+    /**
+     * Resolve all domains that should be removed from placeholders for this run,
+     * including domains belonging to disabled VMTA names (e.g. `v_1`).
+     *
+     * @param  array<string, mixed>  $setup
+     * @return list<string>
+     */
+    public function disabledPlaceholderDomains(CampaignSendRun $run, array $setup = []): array
+    {
+        $disabledTargets = $this->getDisabledDomains($run);
+        if ($disabledTargets === []) {
+            return [];
+        }
+
+        if ($setup === []) {
+            $setup = (array) ($run->revision?->payload['send_setup'] ?? []);
+        }
+
+        $domains = $disabledTargets;
+        $routeMeta = $this->resolveRouteMetaByChoiceId($run, $setup);
+        foreach ($routeMeta as $meta) {
+            if ($this->routeMetaMatchesTargets($meta, $disabledTargets) && $meta['domain'] !== '') {
+                $domains[] = $meta['domain'];
+            }
+        }
+
+        return array_values(array_unique(array_filter($domains)));
+    }
+
+    /**
+     * @param  array<string, mixed>  $executionOptions
+     * @return array{had_ip_ids: bool, removed_ip_ids: list<string>, remaining_ip_ids: list<string>}
+     */
+    private function recordDomainRemovalOverrides(CampaignSendRun $run, string $target, array &$executionOptions): array
+    {
+        $run->loadMissing(['campaign', 'revision']);
+        $revision = $run->revision ?? $run->campaign?->latestRevision;
+        $payload = is_array($revision?->payload) ? $revision->payload : [];
+        $setup = is_array($payload['send_setup'] ?? null) ? $payload['send_setup'] : [];
+        $originalIpIds = array_values(array_map('strval', (array) ($setup['ip_ids'] ?? [])));
+        $hadIpIds = $originalIpIds !== [];
+
+        $routeMeta = $this->resolveRouteMetaByChoiceId($run, $setup);
+        $disabledTargets = array_values(array_unique(array_filter([
+            ...array_map('strtolower', (array) ($executionOptions['disabled_domains'] ?? [])),
+            $target,
+        ])));
+
+        $removedForThisTarget = [];
+        $remainingIpIds = [];
+        $matchedDomains = [$target];
+
+        foreach ($originalIpIds as $choiceId) {
+            $meta = $routeMeta[$choiceId] ?? null;
+            if ($meta !== null && $this->routeMetaMatchesTargets($meta, [$target])) {
+                $removedForThisTarget[] = $choiceId;
+                if ($meta['domain'] !== '') {
+                    $matchedDomains[] = $meta['domain'];
+                }
+            } elseif ($meta !== null && $this->routeMetaMatchesTargets($meta, $disabledTargets)) {
+                // Already removed by an earlier failover event
+            } else {
+                $remainingIpIds[] = $choiceId;
+            }
+        }
+
+        $matchedDomains = array_values(array_unique(array_filter($matchedDomains)));
+        $removedPlaceholders = [];
+        if (isset($setup['placeholders']) && is_array($setup['placeholders'])) {
+            foreach ($setup['placeholders'] as $rowIndex => $row) {
+                if (! is_array($row) || ! is_array($row['data'] ?? null)) {
+                    continue;
+                }
+                $removedLines = array_values(array_filter(
+                    array_map('strval', $row['data']),
+                    fn (string $line): bool => $this->matchesAnyLineDomain($line, $matchedDomains),
+                ));
+                if ($removedLines !== []) {
+                    $removedPlaceholders[(string) $rowIndex] = $removedLines;
+                }
+            }
+        }
+
+        if ($removedForThisTarget !== []) {
+            $executionOptions['failover_removed_ip_ids'][$target] = $removedForThisTarget;
+        }
+        if ($removedPlaceholders !== []) {
+            $executionOptions['failover_removed_placeholders'][$target] = $removedPlaceholders;
+        }
+
+        return [
+            'had_ip_ids' => $hadIpIds,
+            'removed_ip_ids' => $removedForThisTarget,
+            'remaining_ip_ids' => $remainingIpIds,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $setup
+     * @return array<string, array{domain: string, name: string, username: string}>
+     */
+    private function resolveRouteMetaByChoiceId(CampaignSendRun $run, array $setup): array
+    {
+        $route = (string) ($setup['route_option'] ?? '');
+        $ipIds = array_values(array_unique(array_map('strval', (array) ($setup['ip_ids'] ?? []))));
+        if ($ipIds === [] || ! in_array($route, ['vmta', 'ip', 'smtp'], true)) {
+            return [];
+        }
+
+        $numericIds = array_values(array_map('intval', array_filter($ipIds, static fn (string $id): bool => ctype_digit($id))));
+        $meta = [];
+
+        if ($route === 'vmta' && $numericIds !== []) {
+            $mtas = ManagedServerMta::query()
+                ->where('workspace_id', $run->workspace_id)
+                ->whereIn('id', $numericIds)
+                ->with('virtualMta:id,domain,name')
+                ->get(['id', 'dns', 'name', 'username', 'pmta_virtual_mta_id']);
+            foreach ($mtas as $mta) {
+                $meta[(string) $mta->getKey()] = [
+                    'domain' => $this->normalizeDomain((string) ($mta->virtualMta?->domain ?: $mta->dns)),
+                    'name' => strtolower(trim((string) ($mta->name ?: $mta->virtualMta?->name))),
+                    'username' => strtolower(trim((string) $mta->username)),
+                ];
+            }
+        } elseif ($route === 'ip' && $numericIds !== []) {
+            $ips = ManagedServerIp::query()
+                ->where('workspace_id', $run->workspace_id)
+                ->whereIn('id', $numericIds)
+                ->with('domain:id,name')
+                ->get(['id', 'dns', 'ip', 'sending_domain_id']);
+            foreach ($ips as $ip) {
+                $meta[(string) $ip->getKey()] = [
+                    'domain' => $this->normalizeDomain((string) ($ip->dns ?: $ip->domain?->name)),
+                    'name' => strtolower(trim((string) $ip->ip)),
+                    'username' => '',
+                ];
+            }
+        } elseif ($route === 'smtp') {
+            $pmtaSmtpIds = [];
+            foreach ($ipIds as $id) {
+                if (preg_match('/\Apmta-smtp:([1-9][0-9]*)\z/', $id, $matches) === 1) {
+                    $pmtaSmtpIds[] = (int) $matches[1];
+                }
+            }
+            if ($pmtaSmtpIds !== []) {
+                $configs = PmtaSmtpConfig::query()
+                    ->where('workspace_id', $run->workspace_id)
+                    ->whereIn('id', $pmtaSmtpIds)
+                    ->get(['id', 'dns', 'username']);
+                foreach ($configs as $config) {
+                    $meta['pmta-smtp:'.$config->getKey()] = [
+                        'domain' => $this->normalizeDomain((string) $config->dns),
+                        'name' => strtolower(trim((string) $config->username)),
+                        'username' => strtolower(trim((string) $config->username)),
+                    ];
+                }
+            }
+            if ($numericIds !== []) {
+                $mtas = ManagedServerMta::query()
+                    ->where('workspace_id', $run->workspace_id)
+                    ->whereIn('id', $numericIds)
+                    ->get(['id', 'dns', 'name', 'username']);
+                foreach ($mtas as $mta) {
+                    $meta[(string) $mta->getKey()] = [
+                        'domain' => $this->normalizeDomain((string) $mta->dns),
+                        'name' => strtolower(trim((string) ($mta->name ?: $mta->username))),
+                        'username' => strtolower(trim((string) $mta->username)),
+                    ];
+                }
+            }
+        }
+
+        return $meta;
+    }
+
+    /**
+     * @param  array{domain: string, name: string, username: string}  $meta
+     * @param  list<string>  $targets
+     */
+    private function routeMetaMatchesTargets(array $meta, array $targets): bool
+    {
+        foreach ($targets as $rawTarget) {
+            $target = $this->normalizeDomain($rawTarget);
+            if ($target === '') {
+                continue;
+            }
+            if ($meta['domain'] !== '' && $this->domainMatchesTarget($meta['domain'], $target)) {
+                return true;
+            }
+            if ($meta['name'] !== '' && $meta['name'] === $target) {
+                return true;
+            }
+            if ($meta['username'] !== '' && $meta['username'] === $target) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function normalizeDomain(string $domain): string
+    {
+        return strtolower(rtrim(trim($domain), '.'));
+    }
+
+    private function domainMatchesTarget(string $candidateDomain, string $targetDomain): bool
+    {
+        $candidate = $this->normalizeDomain($candidateDomain);
+        $target = $this->normalizeDomain($targetDomain);
+
+        return $candidate !== '' && $target !== '' && ($candidate === $target || str_ends_with($candidate, '.'.$target));
+    }
+
+    public function lineMatchesDomain(string $line, string $targetDomain): bool
+    {
+        $target = $this->normalizeDomain($targetDomain);
+        $trimmed = strtolower(trim($line));
+        if ($target === '' || $trimmed === '') {
+            return false;
+        }
+        if ($this->domainMatchesTarget($trimmed, $target)) {
+            return true;
+        }
+        if (str_contains($trimmed, '@')) {
+            $host = trim((string) substr($trimmed, strrpos($trimmed, '@') + 1), " \t\n\r\0\x0B<>");
+            if ($this->domainMatchesTarget($host, $target)) {
+                return true;
+            }
+        }
+        if (preg_match('/\Ahttps?:\/\//i', $trimmed) === 1) {
+            $host = (string) parse_url($trimmed, PHP_URL_HOST);
+            if ($this->domainMatchesTarget($host, $target)) {
+                return true;
+            }
+        } elseif (! str_contains($trimmed, ' ')) {
+            $host = (string) parse_url('http://'.$trimmed, PHP_URL_HOST);
+            if ($this->domainMatchesTarget($host, $target)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  list<string>  $targets
+     */
+    private function matchesAnyDomain(string $candidateDomain, array $targets): bool
+    {
+        foreach ($targets as $target) {
+            if ($this->domainMatchesTarget($candidateDomain, $target)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  list<string>  $targets
+     */
+    private function matchesAnyLineDomain(string $line, array $targets): bool
+    {
+        foreach ($targets as $target) {
+            if ($this->lineMatchesDomain($line, $target)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function resolvePmtaAdminPort(CampaignSendRun $run): int

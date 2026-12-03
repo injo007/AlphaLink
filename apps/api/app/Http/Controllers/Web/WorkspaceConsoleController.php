@@ -23,9 +23,8 @@ use App\Models\PmtaActionHistory;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCampaignNegative;
-use App\Models\WorkspaceCloudShellAccount;
-use App\Services\CloudShell\CloudShellDirectTestSender;
 use App\Models\WorkspaceCampaignTestAddress;
+use App\Models\WorkspaceCloudShellAccount;
 use App\Models\WorkspaceOffer;
 use App\Models\WorkspaceOfferAsset;
 use App\Services\Authorization\WorkspaceAccess;
@@ -34,6 +33,7 @@ use App\Services\Campaigns\AlphaLinkCampaignRecipientSnapshotBuilder;
 use App\Services\Campaigns\AlphaLinkCampaignSendCatalog;
 use App\Services\Campaigns\AlphaLinkCampaignTagRenderer;
 use App\Services\Campaigns\AlphaLinkPmtaAdminRestart;
+use App\Services\Campaigns\CampaignAutoFailoverService;
 use App\Services\Campaigns\CampaignMimeMessageSerializer;
 use App\Services\Campaigns\CampaignPersonalizationTags;
 use App\Services\Campaigns\CampaignRedirectUrlPolicy;
@@ -43,6 +43,7 @@ use App\Services\Campaigns\PmtaMonitorProxy;
 use App\Services\Campaigns\PmtaPanelUrl;
 use App\Services\Campaigns\PmtaProxySettings;
 use App\Services\Campaigns\PmtaQueueAdmin;
+use App\Services\CloudShell\CloudShellDirectTestSender;
 use App\Services\Infrastructure\AlphaLinkBulkInstallVmtaPlanner;
 use App\Services\PmtaAuditLogger;
 use App\Services\PmtaRemoteConfiguration;
@@ -437,7 +438,18 @@ class WorkspaceConsoleController extends Controller
             409,
             'Only active marketing drafts can be edited.',
         );
-        $savedSetup = $editingCampaign->latestRevision?->payload['send_setup'] ?? null;
+        $latestRevision = $editingCampaign->latestRevision;
+        $savedSetup = $latestRevision?->payload['send_setup'] ?? null;
+        if (is_array($savedSetup) && $latestRevision) {
+            $latestRun = $editingCampaign->sendRuns()
+                ->where('revision_id', $latestRevision->getKey())
+                ->latest('created_at')
+                ->first();
+            if ($latestRun) {
+                $savedSetup = app(CampaignAutoFailoverService::class)
+                    ->applyFailoverOverridesToSetup($latestRun, $savedSetup);
+            }
+        }
         $sendOptions = $catalog->options($workspace, $request->user(), (string) $workspace->pivot->role, [
             'sponsor_id' => $savedSetup['sponsor_id'] ?? null,
             'offer_country' => $savedSetup['offer_country'] ?? 'ALL',
@@ -452,6 +464,7 @@ class WorkspaceConsoleController extends Controller
         return view('console.campaigns.create', [
             'workspace' => $workspace,
             'editingCampaign' => $editingCampaign,
+            'savedSetupOverride' => $savedSetup,
             'preparingCampaign' => $editingCampaign->status === 'preparing_snapshot' ? $editingCampaign : null,
             'idempotencyKey' => (string) Str::uuid(),
             'sendOptions' => $sendOptions,

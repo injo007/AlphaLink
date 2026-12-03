@@ -2,17 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ProcessCampaignSendRun;
 use App\Models\Campaign;
 use App\Models\CampaignRecipientSnapshot;
 use App\Models\CampaignRevision;
 use App\Models\CampaignSendRun;
 use App\Models\ManagedServer;
+use App\Models\ManagedServerIp;
+use App\Models\ManagedServerMta;
+use App\Models\PmtaVirtualMta;
+use App\Models\SendingDomain;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceOffer;
 use App\Models\WorkspaceSponsor;
 use App\Services\Campaigns\CampaignAutoFailoverService;
-use App\Jobs\ProcessCampaignSendRun;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -236,6 +240,223 @@ class CampaignAutoFailoverTest extends TestCase
         $response->assertSee('data-campaign-telemetry-toggle', false);
         $response->assertSee('id="campaign-telemetry-'.$campaign->getKey().'"', false);
         $response->assertSee('data-campaign-telemetry-panel', false);
+    }
+
+    public function test_failover_removes_vmta_and_placeholder_domain_without_pausing_and_reflects_in_edit_campaign(): void
+    {
+        $owner = User::factory()->create(['access_role' => User::ACCESS_ROLE_OWNER]);
+        $workspace = $this->workspaceFor($owner);
+        $server = ManagedServer::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'created_by' => $owner->getKey(),
+            'name' => 'Failover Server',
+            'provider' => 'ovh',
+            'ip_address' => '198.51.100.10',
+            'ssh_port' => 22,
+            'ssh_username' => 'root',
+            'ssh_password' => 'fixture-password',
+            'idempotency_key' => (string) Str::uuid(),
+            'request_fingerprint' => hash('sha256', Str::random(10)),
+            'is_active' => true,
+            'is_installed' => true,
+            'status' => 'active',
+        ]);
+        $domain1 = SendingDomain::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'name' => 'bad-vmta.example.test',
+            'state' => 'verified',
+            'verification_token' => 'fixture-bad-token',
+            'created_by' => $owner->getKey(),
+            'status' => 'free',
+            'is_our' => false,
+            'is_active' => true,
+        ]);
+        $domain2 = SendingDomain::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'name' => 'good-vmta.example.test',
+            'state' => 'verified',
+            'verification_token' => 'fixture-good-token',
+            'created_by' => $owner->getKey(),
+            'status' => 'free',
+            'is_our' => false,
+            'is_active' => true,
+        ]);
+        $ip1 = ManagedServerIp::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'sending_domain_id' => $domain1->getKey(),
+            'ip' => '198.51.100.11',
+            'type' => 'ipv4',
+            'dns' => 'bad-vmta.example.test',
+            'is_active' => true,
+        ]);
+        $ip2 = ManagedServerIp::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'sending_domain_id' => $domain2->getKey(),
+            'ip' => '198.51.100.12',
+            'type' => 'ipv4',
+            'dns' => 'good-vmta.example.test',
+            'is_active' => true,
+        ]);
+        $vmta1 = PmtaVirtualMta::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'managed_server_ip_id' => $ip1->getKey(),
+            'created_by' => $owner->getKey(),
+            'ip' => $ip1->ip,
+            'domain' => 'bad-vmta.example.test',
+            'name' => 'v_bad',
+            'duplicate_index' => 1,
+            'route' => false,
+            'is_active' => true,
+        ]);
+        $vmta2 = PmtaVirtualMta::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'managed_server_ip_id' => $ip2->getKey(),
+            'created_by' => $owner->getKey(),
+            'ip' => $ip2->ip,
+            'domain' => 'good-vmta.example.test',
+            'name' => 'v_good',
+            'duplicate_index' => 1,
+            'route' => false,
+            'is_active' => true,
+        ]);
+        $mta1 = ManagedServerMta::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'managed_server_ip_id' => $ip1->getKey(),
+            'ip' => $ip1->ip,
+            'dns' => $ip1->dns,
+            'ip_type' => 'ipv4',
+            'mta_type' => 'vmta',
+            'name' => 'v_bad',
+            'pmta_virtual_mta_id' => $vmta1->getKey(),
+            'is_active' => true,
+            'user_id' => $owner->getKey(),
+        ]);
+        $mta2 = ManagedServerMta::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'managed_server_ip_id' => $ip2->getKey(),
+            'ip' => $ip2->ip,
+            'dns' => $ip2->dns,
+            'ip_type' => 'ipv4',
+            'mta_type' => 'vmta',
+            'name' => 'v_good',
+            'pmta_virtual_mta_id' => $vmta2->getKey(),
+            'is_active' => true,
+            'user_id' => $owner->getKey(),
+        ]);
+
+        $campaign = $this->campaignFor($workspace, $owner, [
+            'route_option' => 'vmta',
+            'ip_type' => 'ipv4',
+            'server_ids' => [(string) $server->getKey()],
+            'ip_ids' => [(string) $mta1->getKey(), (string) $mta2->getKey()],
+            'domain' => 'bad-vmta.example.test',
+            'placeholders' => [
+                ['data' => ['bad-vmta.example.test', 'good-vmta.example.test'], 'rotate_every' => 1],
+            ],
+        ]);
+
+        $run = $this->createSendRun($workspace, $campaign, $owner, [
+            'auto_failover_enabled' => true,
+            'failover_error_patterns' => '421, rate limit',
+            'failover_threshold' => 1,
+            'failover_purge_spool' => false,
+            'disabled_domains' => [],
+            'domain_error_counts' => [],
+            'failover_events' => [],
+        ]);
+
+        $service = app(CampaignAutoFailoverService::class);
+        $result = $service->recordAttemptError($run, 'v_bad', '421 Rate limit exceeded', $server, 1, dispatchContinuation: false);
+
+        $this->assertTrue($result['triggered']);
+        $this->assertSame('resumed_with_remaining', $result['action']);
+        Queue::assertNothingPushed();
+
+        $run->refresh();
+        $this->assertSame('running', $run->state);
+        $this->assertContains('v_bad', $service->getDisabledDomains($run));
+        $this->assertSame([(string) $mta1->getKey()], $run->execution_options['failover_removed_ip_ids']['v_bad'] ?? null);
+
+        $effectiveSetup = $service->applyFailoverOverridesToSetup($run, $campaign->latestRevision->payload['send_setup']);
+        $this->assertSame([(string) $mta2->getKey()], array_map('strval', $effectiveSetup['ip_ids']));
+        $this->assertSame(['good-vmta.example.test'], $effectiveSetup['placeholders'][0]['data']);
+        $this->assertSame('good-vmta.example.test', $effectiveSetup['domain']);
+
+        $editResponse = $this->actingAs($owner)
+            ->get(route('console.campaigns.edit', [$workspace->getKey(), $campaign->getKey()]))
+            ->assertOk();
+
+        $editHtml = $editResponse->getContent();
+        $this->assertMatchesRegularExpression('/<option[^>]*value="'.preg_quote((string) $mta2->getKey(), '/').'"[^>]*selected/i', $editHtml);
+        $this->assertDoesNotMatchRegularExpression('/<option[^>]*value="'.preg_quote((string) $mta1->getKey(), '/').'"[^>]*selected/i', $editHtml);
+        $this->assertDoesNotMatchRegularExpression('/<textarea[^>]*name="send_setup\[placeholder_inputs\]\[0\]\[data_text\]"[^>]*>[^<]*bad-vmta\.example\.test/i', $editHtml);
+        $this->assertMatchesRegularExpression('/<textarea[^>]*name="send_setup\[placeholder_inputs\]\[0\]\[data_text\]"[^>]*>[^<]*good-vmta\.example\.test/i', $editHtml);
+
+        $service->restoreDomain($run, 'v_bad');
+        $run->refresh();
+        $restoredSetup = $service->applyFailoverOverridesToSetup($run, $campaign->latestRevision->payload['send_setup']);
+        $this->assertSame([(string) $mta1->getKey(), (string) $mta2->getKey()], array_map('strval', $restoredSetup['ip_ids']));
+        $this->assertSame(['bad-vmta.example.test', 'good-vmta.example.test'], $restoredSetup['placeholders'][0]['data']);
+    }
+
+    public function test_process_campaign_send_run_allows_lock_releases_without_max_attempts_exception(): void
+    {
+        $job = new ProcessCampaignSendRun('00000000-0000-0000-0000-000000000001');
+
+        $this->assertGreaterThan(1, $job->tries);
+        $this->assertSame(1, $job->maxExceptions);
+    }
+
+    public function test_bulk_restore_and_clear_log_endpoints_and_ui_hooks(): void
+    {
+        $owner = User::factory()->create(['access_role' => User::ACCESS_ROLE_OWNER]);
+        $workspace = $this->workspaceFor($owner);
+        $campaign = $this->campaignFor($workspace, $owner, [
+            'domain' => 'a.example.test',
+            'vmta_domains' => ['a.example.test', 'b.example.test'],
+        ]);
+
+        $run = $this->createSendRun($workspace, $campaign, $owner, [
+            'auto_failover_enabled' => true,
+            'disabled_domains' => ['a.example.test', 'b.example.test'],
+            'domain_error_counts' => ['a.example.test' => 5, 'b.example.test' => 5],
+            'failover_events' => [
+                ['id' => (string) Str::uuid(), 'domain' => 'a.example.test', 'action' => 'domain_removed', 'message' => 'Removed a'],
+                ['id' => (string) Str::uuid(), 'domain' => 'b.example.test', 'action' => 'domain_removed', 'message' => 'Removed b'],
+            ],
+        ], 'paused');
+
+        $this->actingAs($owner)
+            ->get(route('console.campaigns.index', $workspace->getKey()))
+            ->assertOk()
+            ->assertSee('data-restore-all-url', false)
+            ->assertSee('data-clear-events-url', false)
+            ->assertSee('data-telemetry-restore-all', false)
+            ->assertSee('data-telemetry-clear-log', false);
+
+        $this->actingAs($owner)
+            ->postJson(route('console.campaigns.telemetry.restore-all', [$workspace->getKey(), $campaign->getKey()]))
+            ->assertOk()
+            ->assertJson(['restored_count' => 2]);
+
+        $run->refresh();
+        $this->assertSame([], (array) data_get($run->execution_options, 'disabled_domains'));
+        $this->assertSame([], (array) data_get($run->execution_options, 'domain_error_counts'));
+        $this->assertSame('running', $run->state);
+
+        $this->actingAs($owner)
+            ->postJson(route('console.campaigns.telemetry.clear-events', [$workspace->getKey(), $campaign->getKey()]))
+            ->assertOk()
+            ->assertJson(['cleared' => true]);
+
+        $run->refresh();
+        $this->assertSame([], (array) data_get($run->execution_options, 'failover_events'));
     }
 
     private function workspaceFor(User $user): Workspace

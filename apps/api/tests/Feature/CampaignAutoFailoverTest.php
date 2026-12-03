@@ -123,10 +123,10 @@ class CampaignAutoFailoverTest extends TestCase
         $res = $service->recordAttemptError($run, 'onlydomain.com', '421 Service not available');
 
         $this->assertTrue($res['triggered']);
-        $this->assertSame('paused_all_disabled', $res['action']);
+        $this->assertSame('ended_all_disabled', $res['action']);
 
         $run->refresh();
-        $this->assertSame('paused', $run->state);
+        $this->assertSame('ended', $run->state);
     }
 
     public function test_restore_domain_re_enables_domain_in_rotation(): void
@@ -574,6 +574,46 @@ class CampaignAutoFailoverTest extends TestCase
         $effectiveSetup = $service->applyFailoverOverridesToSetup($run, $campaign->latestRevision->payload['send_setup']);
         $this->assertSame([(string) $mta2->getKey()], array_map('strval', $effectiveSetup['ip_ids']));
         $this->assertSame(['line2-good.example.test'], $effectiveSetup['placeholders'][0]['data']);
+    }
+
+    public function test_telemetry_counts_pmta_bounces_and_ended_run_can_be_resumed_and_shows_route_tag(): void
+    {
+        $owner = User::factory()->create(['access_role' => User::ACCESS_ROLE_OWNER]);
+        $workspace = $this->workspaceFor($owner);
+        $campaign = $this->campaignFor($workspace, $owner, [
+            'route_option' => 'vmta',
+            'domain' => 'only.example.test',
+            'vmta_domains' => ['only.example.test'],
+        ]);
+
+        $run = $this->createSendRun($workspace, $campaign, $owner, [
+            'auto_failover_enabled' => true,
+            'disabled_domains' => ['only.example.test'],
+            'pmta_bounced_count' => 7,
+            'pmta_recent_bounces' => [
+                ['rcpt' => 'a@gmail.com', 'vmta' => 'v_1', 'dsn_status' => '5.7.1', 'error' => '550', 'time' => '22:00:00'],
+            ],
+        ], 'ended');
+
+        $this->actingAs($owner)
+            ->get(route('console.campaigns.telemetry', [$workspace->getKey(), $campaign->getKey()]))
+            ->assertOk()
+            ->assertJsonPath('send_run.state', 'ended')
+            ->assertJsonPath('send_run.rejected', 7);
+
+        $this->actingAs($owner)
+            ->get(route('console.campaigns.index', $workspace->getKey()))
+            ->assertOk()
+            ->assertSee('ENDED (NO DOMAINS)', false)
+            ->assertSee('RESUME', false)
+            ->assertSee('>VMTA<', false);
+
+        $this->actingAs($owner)
+            ->post(route('console.campaigns.send-resume', [$workspace->getKey(), $campaign->getKey(), $run->getKey()]))
+            ->assertRedirect();
+
+        $run->refresh();
+        $this->assertSame('running', $run->state);
     }
 
     private function workspaceFor(User $user): Workspace

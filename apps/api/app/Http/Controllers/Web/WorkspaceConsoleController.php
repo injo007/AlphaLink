@@ -658,7 +658,7 @@ class WorkspaceConsoleController extends Controller
             CampaignSendRun::query()
                 ->where('campaign_id', $record->getKey())
                 ->where('revision_id', $lockedRevision->getKey())
-                ->whereIn('state', ['planned', 'running', 'paused'])
+                ->whereIn('state', ['planned', 'running', 'paused', 'ended'])
                 ->lockForUpdate()
                 ->get()
                 ->each(function (CampaignSendRun $run) use ($sleepEmail, $sleepIp, $fractionIp, $sendType): void {

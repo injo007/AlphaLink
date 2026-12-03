@@ -70,7 +70,7 @@ class CampaignSendController extends Controller
             $activeRun = CampaignSendRun::query()
                 ->where('workspace_id', $workspace->getKey())
                 ->where('campaign_id', $campaign->getKey())
-                ->whereIn('state', ['planned', 'running', 'paused'])
+                ->whereIn('state', ['planned', 'running', 'paused', 'ended'])
                 ->latest('created_at')
                 ->lockForUpdate()
                 ->first();
@@ -125,8 +125,8 @@ class CampaignSendController extends Controller
 
         return redirect()->route('console.campaigns.index', $workspace->getKey())
             ->with('status', $alreadyRunning
-            ? ($run->state === 'paused'
-                ? 'This campaign send is paused. Resume it from the campaign register when ready.'
+            ? (in_array($run->state, ['paused', 'ended'], true)
+                ? 'This campaign send is '.$run->state.'. Resume it from the campaign register when ready.'
                 : 'This campaign send is already queued or running. Its latest progress is shown below.')
                 : 'Campaign send queued. Progress and SMTP outcomes will update in the campaign register.');
     }
@@ -146,7 +146,7 @@ class CampaignSendController extends Controller
             if ($sendRun->state === 'stopped') {
                 return false;
             }
-            abort_unless(in_array($sendRun->state, ['planned', 'running', 'paused'], true), 409, 'This campaign send has already finished.');
+            abort_unless(in_array($sendRun->state, ['planned', 'running', 'paused', 'ended'], true), 409, 'This campaign send has already finished.');
 
             $sendRun->state = 'stopped';
             $sendRun->completed_at = now();
@@ -226,7 +226,7 @@ class CampaignSendController extends Controller
                 ->whereKey($run)
                 ->lockForUpdate()
                 ->firstOrFail();
-            if ($lockedRun->state !== 'paused') {
+            if (! in_array($lockedRun->state, ['paused', 'ended'], true)) {
                 return null;
             }
 
@@ -300,7 +300,7 @@ class CampaignSendController extends Controller
             ->firstOrFail();
 
         $sendRun = $campaign->sendRuns->first();
-        if ($sendRun && in_array($sendRun->state, ['running', 'paused'], true)) {
+        if ($sendRun && in_array($sendRun->state, ['running', 'paused', 'ended'], true)) {
             if (Cache::add('pmta_failover_poll:'.$sendRun->getKey(), 1, 4)) {
                 $failoverService->inspectPmtaQueues($sendRun);
                 $sendRun->refresh();
@@ -425,6 +425,13 @@ class CampaignSendController extends Controller
                 ->all();
         }
 
+        $pmtaBouncedCount = $sendRun
+            ? max(
+                (int) data_get($sendRun->execution_options, 'pmta_bounced_count', 0),
+                count((array) data_get($sendRun->execution_options, 'pmta_recent_bounces', [])),
+            )
+            : 0;
+
         return response()->json([
             'campaign_id' => $campaign->getKey(),
             'campaign_name' => $campaign->name,
@@ -443,7 +450,7 @@ class CampaignSendController extends Controller
                 'total' => (int) $sendRun->recipient_count,
                 'percent' => $sendRun->recipient_count > 0 ? min(100, (int) floor($processed * 100 / $sendRun->recipient_count)) : 0,
                 'accepted' => (int) $sendRun->accepted_count,
-                'rejected' => (int) $sendRun->rejected_count,
+                'rejected' => (int) $sendRun->rejected_count + $pmtaBouncedCount,
                 'suppressed' => (int) $sendRun->suppressed_count,
                 'uncertain' => (int) $sendRun->uncertain_count,
             ] : null,

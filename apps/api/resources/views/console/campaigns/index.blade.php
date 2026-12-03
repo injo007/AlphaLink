@@ -248,6 +248,13 @@
                                     @else
                                         <span class="campaign-row-number">{{ $campaign->campaign_number ?? (($campaigns->firstItem() ?? 1) + $loop->index) }}</span>
                                     @endif
+                                    @if (($register['configured'] ?? false) && ! empty($register['routes_summary']['route_option']))
+                                        @php
+                                            $routeOptionTag = (string) $register['routes_summary']['route_option'];
+                                            $routeOptionLabel = $routeOptionTag === 'cloud_shell' ? 'CS' : strtoupper($routeOptionTag);
+                                        @endphp
+                                        <span class="badge badge-info ml-1" title="Route option: {{ $routeOptionLabel }}">{{ $routeOptionLabel }}</span>
+                                    @endif
                                     <div class="small text-muted">{{ $campaign->name }}</div>
                                     @if ($showOperatorCampaigns)
                                         <div class="small text-muted">{{ $campaign->creator?->name ?: ($campaign->creator?->username ?: 'Unknown operator') }}</div>
@@ -367,7 +374,7 @@
                                             <span class="small text-muted">Contact an operator to review.</span>
                                         @endif
                                     @elseif ($sendRun)
-                                        <span class="badge {{ in_array($sendRun->state, ['completed', 'running'], true) ? 'badge-primary' : (in_array($sendRun->state, ['needs_review', 'paused'], true) ? 'badge-warning' : ($sendRun->state === 'failed' ? 'badge-danger' : 'badge-secondary')) }}" data-send-state>{{ strtoupper(str_replace('_', ' ', $sendRun->state)) }}</span>
+                                        <span class="badge {{ in_array($sendRun->state, ['completed', 'running'], true) ? 'badge-primary' : (in_array($sendRun->state, ['needs_review', 'paused'], true) ? 'badge-warning' : (in_array($sendRun->state, ['failed', 'ended'], true) ? 'badge-danger' : 'badge-secondary')) }}" data-send-state>{{ strtoupper(str_replace('_', ' ', $sendRun->state)) }}</span>
                                         <div class="progress campaign-progress-track" role="progressbar" aria-label="Campaign send progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $sendPercent }}" @if ($canManageVisibleCampaigns && in_array($sendRun->state, ['planned', 'running'], true)) data-campaign-send-progress data-progress-url="{{ route('console.campaigns.send-progress', [$workspace->id, $campaign->id, $sendRun->id]) }}" @endif>
                                             <div class="progress-bar {{ $sendRun->state === 'needs_review' ? 'bg-warning' : ($sendRun->state === 'failed' ? 'bg-danger' : '') }}" style="width: {{ $sendPercent }}%"></div>
                                         </div>
@@ -399,6 +406,8 @@
                                                     <span class="badge badge-primary">{{ $sendRun->state === 'planned' ? 'QUEUED' : 'SENDING' }}</span>
                                                 @elseif ($sendRun && $sendRun->state === 'paused')
                                                     <span class="badge badge-warning">PAUSED</span>
+                                                @elseif ($sendRun && $sendRun->state === 'ended')
+                                                    <span class="badge badge-danger">ENDED (NO DOMAINS)</span>
                                                 @elseif ($sendRun && in_array($sendRun->state, ['completed', 'needs_review'], true))
                                                     <span class="badge badge-secondary">REVISION SENT</span>
                                                 @elseif ($campaign->send_ready)
@@ -426,7 +435,7 @@
                                                 </form>
                                                 <button type="button" class="btn btn-danger btn-sm campaign-send-danger" data-campaign-stop-open data-campaign-name="{{ $campaign->name }}" data-stop-url="{{ route('console.campaigns.send-stop', [$workspace->id, $campaign->id, $sendRun->id]) }}" aria-label="Stop sending {{ $campaign->name }}"><i class="fas fa-stop mr-1" aria-hidden="true"></i>STOP</button>
                                             </div>
-                                        @elseif ($sendRun && $sendRun->state === 'paused')
+                                        @elseif ($sendRun && in_array($sendRun->state, ['paused', 'ended'], true))
                                             <div class="campaign-send-controls">
                                                 <form method="POST" action="{{ route('console.campaigns.send-resume', [$workspace->id, $campaign->id, $sendRun->id]) }}" class="d-inline">
                                                     @csrf
@@ -2183,7 +2192,7 @@
                     const body = new FormData();
                     body.append('_token', csrf);
                     if (mode === 'start') {
-                        if (st === 'paused' && cb.dataset.resumeUrl) {
+                        if ((st === 'paused' || st === 'ended') && cb.dataset.resumeUrl) {
                             url = cb.dataset.resumeUrl;
                         } else if (cb.dataset.sendReady === '1' && cb.dataset.sendUrl) {
                             url = cb.dataset.sendUrl;
@@ -2191,7 +2200,7 @@
                         }
                     } else if (mode === 'pause' && (st === 'running' || st === 'planned') && cb.dataset.pauseUrl) {
                         url = cb.dataset.pauseUrl;
-                    } else if (mode === 'stop' && (st === 'running' || st === 'planned' || st === 'paused') && cb.dataset.stopUrl) {
+                    } else if (mode === 'stop' && (st === 'running' || st === 'planned' || st === 'paused' || st === 'ended') && cb.dataset.stopUrl) {
                         url = cb.dataset.stopUrl;
                     }
                     if (!url) return;

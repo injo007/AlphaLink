@@ -8,6 +8,7 @@ use App\Models\Workspace;
 use App\Models\WorkspaceGoogleProject;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
@@ -17,34 +18,67 @@ use SimpleXMLElement;
 /** Imports Workspace service-account files from the public S3 folder format used by AlphaLink. */
 class AlphaLinkWorkspaceS3ProjectSync
 {
-    private const DOWNLOAD_BATCH_SIZE = 30;
+    private const DOWNLOAD_BATCH_SIZE = 50;
 
     private const S3_LINK_ERROR = 'Enter an HTTPS S3 folder URL in the format https://bucket.s3.region.amazonaws.com/prefix.';
 
     /** @return array{message: string, added: int, updated: int, unchanged: int, skipped: int, failed_files: list<string>} */
     public function sync(Workspace $workspace, string $link, ?User $actor = null): array
     {
-        [$baseUrl, $prefix] = $this->parseS3Link($link);
-        $keys = $this->listObjectKeys($baseUrl, $prefix);
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
 
-        if ($keys === []) {
+        [$baseUrl, $prefix] = $this->parseS3Link($link);
+        $objects = $this->listObjects($baseUrl, $prefix);
+
+        if ($objects === []) {
             throw new RuntimeException('No files found in the given S3 directory.');
         }
 
-        $namedKeys = [];
-        foreach ($keys as $key) {
-            $name = pathinfo($key, PATHINFO_FILENAME);
-            if ($name !== '') {
-                $namedKeys[] = ['key' => $key, 'name' => $name];
-            }
+        $existingQuery = WorkspaceGoogleProject::query()
+            ->where('workspace_id', $workspace->id)
+            ->orderBy('id');
+        if ($actor !== null) {
+            $existingQuery->availableTo($workspace, $actor);
         }
+        $existingProjects = $existingQuery->get(['id', 'name', 'service_account_json'])->keyBy('name');
 
+        $namedKeys = [];
         $added = 0;
         $updated = 0;
         $unchanged = 0;
         $skipped = 0;
         $firstFailureMessage = null;
         $failedFiles = [];
+
+        foreach ($objects as $object) {
+            $key = $object['key'];
+            $etag = $object['etag'];
+            $name = pathinfo($key, PATHINFO_FILENAME);
+            if ($name === '') {
+                continue;
+            }
+
+            $existing = $existingProjects->get($name);
+            if ($existing instanceof WorkspaceGoogleProject && $etag !== '' && preg_match('/^[a-f0-9]{32}$/', $etag) === 1) {
+                $cacheKey = "s3-project-etag:{$workspace->id}:{$name}";
+                $cachedEtag = Cache::get($cacheKey);
+                if (is_string($cachedEtag) && hash_equals($cachedEtag, $etag)) {
+                    $unchanged++;
+
+                    continue;
+                }
+                if (md5((string) $existing->service_account_json) === $etag) {
+                    Cache::put($cacheKey, $etag, now()->addDays(30));
+                    $unchanged++;
+
+                    continue;
+                }
+            }
+
+            $namedKeys[] = ['key' => $key, 'name' => $name, 'etag' => $etag];
+        }
 
         foreach (array_chunk($namedKeys, self::DOWNLOAD_BATCH_SIZE) as $batch) {
             $responses = $this->getObjects($baseUrl, array_column($batch, 'key'));
@@ -70,6 +104,9 @@ class AlphaLinkWorkspaceS3ProjectSync
                 }
 
                 $outcome = $this->persistProject($workspace, $name, $contents, $actor);
+                if ($item['etag'] !== '' && preg_match('/^[a-f0-9]{32}$/', $item['etag']) === 1) {
+                    Cache::put("s3-project-etag:{$workspace->id}:{$name}", $item['etag'], now()->addDays(30));
+                }
                 if ($outcome === 'added') {
                     $added++;
                 } elseif ($outcome === 'updated') {
@@ -191,10 +228,10 @@ class AlphaLinkWorkspaceS3ProjectSync
         throw new InvalidArgumentException(self::S3_LINK_ERROR);
     }
 
-    /** @return list<string> */
-    private function listObjectKeys(string $baseUrl, string $prefix): array
+    /** @return list<array{key: string, etag: string}> */
+    private function listObjects(string $baseUrl, string $prefix): array
     {
-        $keys = [];
+        $objects = [];
         $continuationToken = null;
         $seenTokens = [];
         $folderPrefix = $prefix === '' ? '' : rtrim($prefix, '/').'/';
@@ -219,7 +256,8 @@ class AlphaLinkWorkspaceS3ProjectSync
                 if ($key === '' || $key === $folderPrefix || str_ends_with($key, '/')) {
                     continue;
                 }
-                $keys[] = $key;
+                $etag = strtolower(trim((string) ($object->ETag ?? ''), "\" \t\n\r"));
+                $objects[] = ['key' => $key, 'etag' => $etag];
             }
 
             $isTruncated = filter_var((string) ($xml->IsTruncated ?? 'false'), FILTER_VALIDATE_BOOLEAN);
@@ -233,7 +271,7 @@ class AlphaLinkWorkspaceS3ProjectSync
             $continuationToken = $nextToken !== '' ? $nextToken : null;
         } while ($continuationToken !== null);
 
-        return $keys;
+        return $objects;
     }
 
     private function parseListResponse(string $body): SimpleXMLElement

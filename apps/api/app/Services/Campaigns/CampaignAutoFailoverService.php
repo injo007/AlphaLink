@@ -214,11 +214,11 @@ class CampaignAutoFailoverService
             $action = 'resumed_with_remaining';
             $msg = "Domain {$domain} removed from rotation. Send continuing with {$remainingCount} healthy domains.";
         } else {
-            $run->update(['state' => 'paused']);
-            $action = $manualPause ? 'paused_by_operator' : 'paused_all_disabled';
+            $run->update(['state' => $manualPause ? 'paused' : 'ended']);
+            $action = $manualPause ? 'paused_by_operator' : 'ended_all_disabled';
             $msg = $manualPause
                 ? 'A routing issue was recorded while the operator pause was active. The campaign remains paused.'
-                : 'All configured domains have been deferred. Campaign send paused by Circuit Breaker.';
+                : 'All configured domains have been deferred. Campaign send ended by Circuit Breaker.';
         }
 
         return [
@@ -280,7 +280,7 @@ class CampaignAutoFailoverService
         $run->execution_options = $options;
         $run->save();
 
-        if ($run->state === 'paused' && ! (bool) data_get($run->execution_options, 'operator_paused', false)) {
+        if (in_array($run->state, ['paused', 'ended'], true) && ! (bool) data_get($run->execution_options, 'operator_paused', false)) {
             $run->update(['state' => 'running']);
             ProcessCampaignSendRun::dispatch($run->getKey());
         }
@@ -305,6 +305,7 @@ class CampaignAutoFailoverService
         $options['disabled_domains'] = [];
         $options['domain_error_counts'] = [];
         $options['pmta_recent_bounces'] = [];
+        $options['pmta_bounced_count'] = 0;
         unset(
             $options['failover_removed_ip_ids'],
             $options['failover_removed_placeholders'],
@@ -330,7 +331,7 @@ class CampaignAutoFailoverService
         $run->execution_options = $options;
         $run->save();
 
-        if ($run->state === 'paused' && ! (bool) data_get($run->execution_options, 'operator_paused', false)) {
+        if (in_array($run->state, ['paused', 'ended'], true) && ! (bool) data_get($run->execution_options, 'operator_paused', false)) {
             $run->update(['state' => 'running']);
             ProcessCampaignSendRun::dispatch($run->getKey());
         }
@@ -578,6 +579,7 @@ class CampaignAutoFailoverService
         $options = $run->execution_options ?? [];
         $options['pmta_processed_hashes'] = array_slice($processedHashes, -500);
         $options['pmta_recent_bounces'] = array_slice($recentBounces, 0, 50);
+        $options['pmta_bounced_count'] = (int) ($options['pmta_bounced_count'] ?? 0) + count($newEntries);
         $run->execution_options = $options;
         $run->save();
 

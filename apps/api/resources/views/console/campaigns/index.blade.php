@@ -176,53 +176,13 @@
             @if ($activeOnly)
                 <p class="small text-muted mb-2" role="status">Showing campaigns with an active send, including campaigns created outside the selected date range. Stop prevents new recipients from starting; an in-progress SMTP message may finish.</p>
             @endif
-            @php
-                $kpiTotal = $campaigns->total();
-                $kpiActive = $campaigns->getCollection()->filter(fn ($c) => in_array($c->sendRuns->first()?->state, ['planned', 'running'], true))->count();
-                $kpiPaused = $campaigns->getCollection()->filter(fn ($c) => $c->sendRuns->first()?->state === 'paused')->count();
-                $kpiCompleted = $campaigns->getCollection()->filter(fn ($c) => $c->sendRuns->first()?->state === 'completed')->count();
-                $kpiIssues = $campaigns->getCollection()->filter(fn ($c) => in_array($c->sendRuns->first()?->state, ['needs_review', 'stopped'], true) || $c->status === 'snapshot_failed')->count();
-            @endphp
-            <div class="row mb-3">
-                <div class="col-6 col-md mb-2">
-                    <div class="p-3 bg-white border rounded shadow-sm h-100 d-flex align-items-center" style="gap: 12px;">
-                        <span class="d-inline-flex align-items-center justify-content-center rounded" style="width: 38px; height: 38px; background: rgba(122,60,255,0.1); color: #7a3cff;"><i class="fas fa-paper-plane"></i></span>
-                        <div><div class="small text-muted font-weight-bold">Total Campaigns</div><div class="h4 mb-0 font-weight-bold">{{ $kpiTotal }}</div></div>
-                    </div>
-                </div>
-                <div class="col-6 col-md mb-2">
-                    <div class="p-3 bg-white border rounded shadow-sm h-100 d-flex align-items-center" style="gap: 12px;">
-                        <span class="d-inline-flex align-items-center justify-content-center rounded" style="width: 38px; height: 38px; background: rgba(16,185,129,0.12); color: #10b981;"><i class="fas fa-play"></i></span>
-                        <div><div class="small text-muted font-weight-bold">Active</div><div class="h4 mb-0 font-weight-bold">{{ $kpiActive }}</div></div>
-                    </div>
-                </div>
-                <div class="col-6 col-md mb-2">
-                    <div class="p-3 bg-white border rounded shadow-sm h-100 d-flex align-items-center" style="gap: 12px;">
-                        <span class="d-inline-flex align-items-center justify-content-center rounded" style="width: 38px; height: 38px; background: rgba(245,158,11,0.12); color: #f59e0b;"><i class="fas fa-pause"></i></span>
-                        <div><div class="small text-muted font-weight-bold">Paused</div><div class="h4 mb-0 font-weight-bold">{{ $kpiPaused }}</div></div>
-                    </div>
-                </div>
-                <div class="col-6 col-md mb-2">
-                    <div class="p-3 bg-white border rounded shadow-sm h-100 d-flex align-items-center" style="gap: 12px;">
-                        <span class="d-inline-flex align-items-center justify-content-center rounded" style="width: 38px; height: 38px; background: rgba(59,130,246,0.12); color: #3b82f6;"><i class="fas fa-check-circle"></i></span>
-                        <div><div class="small text-muted font-weight-bold">Completed</div><div class="h4 mb-0 font-weight-bold">{{ $kpiCompleted }}</div></div>
-                    </div>
-                </div>
-                <div class="col-12 col-md mb-2">
-                    <div class="p-3 bg-white border rounded shadow-sm h-100 d-flex align-items-center" style="gap: 12px;">
-                        <span class="d-inline-flex align-items-center justify-content-center rounded" style="width: 38px; height: 38px; background: rgba(239,68,68,0.12); color: #ef4444;"><i class="fas fa-exclamation-triangle"></i></span>
-                        <div><div class="small text-muted font-weight-bold">Stopped / Issues</div><div class="h4 mb-0 font-weight-bold">{{ $kpiIssues }}</div></div>
-                    </div>
-                </div>
-            </div>
-
             @if ($canManageVisibleCampaigns)
-                <div class="d-flex align-items-center flex-wrap bg-white border rounded px-3 py-2 mb-2 shadow-sm" style="gap: 8px;" id="campaign-bulk-toolbar">
+                <div class="d-flex align-items-center flex-wrap px-3 py-2 mb-2" style="gap: 8px; border: 1px solid var(--co-border, #e1def4); border-radius: 13px; background: var(--co-surface, #fff); box-shadow: var(--co-shadow, 0 2px 8px rgba(20,25,55,.04));" id="campaign-bulk-toolbar">
                     <span id="campaign-selection-count" class="small font-weight-bold text-muted mr-2" aria-live="polite">0 selected</span>
-                    <button type="button" class="btn btn-sm btn-outline-success" id="campaign-bulk-start" disabled><i class="fas fa-play mr-1" aria-hidden="true"></i>Start</button>
-                    <button type="button" class="btn btn-sm btn-outline-warning" id="campaign-bulk-pause" disabled><i class="fas fa-pause mr-1" aria-hidden="true"></i>Pause</button>
-                    <button type="button" class="btn btn-sm btn-outline-danger" id="campaign-bulk-stop" disabled><i class="fas fa-stop mr-1" aria-hidden="true"></i>Stop</button>
-                    <button type="submit" form="campaign-bulk-form" class="btn btn-sm btn-outline-danger" id="campaign-bulk-delete-btn" disabled><i class="fas fa-trash mr-1" aria-hidden="true"></i>Delete</button>
+                    <button type="button" class="btn btn-sm btn-alt-success" id="campaign-bulk-start" disabled><i class="fas fa-play mr-1" aria-hidden="true"></i>Start</button>
+                    <button type="button" class="btn btn-sm btn-alt-warning" id="campaign-bulk-pause" disabled><i class="fas fa-pause mr-1" aria-hidden="true"></i>Pause</button>
+                    <button type="button" class="btn btn-sm btn-alt-danger" id="campaign-bulk-stop" disabled><i class="fas fa-stop mr-1" aria-hidden="true"></i>Stop</button>
+                    <button type="submit" form="campaign-bulk-form" class="btn btn-sm btn-alt-danger" id="campaign-bulk-delete-btn" disabled><i class="fas fa-trash mr-1" aria-hidden="true"></i>Delete</button>
                 </div>
             @else
                 <div id="campaign-selection-count" class="text-muted small mb-2" aria-live="polite" hidden></div>
@@ -2110,6 +2070,7 @@
                 target.append(container);
             };
 
+            const selectionCount = document.getElementById('campaign-selection-count');
             const bulkStartBtn = document.getElementById('campaign-bulk-start');
             const bulkPauseBtn = document.getElementById('campaign-bulk-pause');
             const bulkStopBtn = document.getElementById('campaign-bulk-stop');

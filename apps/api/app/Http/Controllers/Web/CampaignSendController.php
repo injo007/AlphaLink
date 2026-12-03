@@ -80,7 +80,7 @@ class CampaignSendController extends Controller
                 ->where('campaign_id', $campaign->getKey())
                 ->where('revision_id', $revision->getKey())
                 ->where(function ($query): void {
-                    $query->whereIn('state', ['completed', 'needs_review', 'stopped'])
+                    $query->whereIn('state', ['completed', 'needs_review'])
                         ->orWhere(function ($failed) {
                             $failed->where('state', 'failed')
                                 ->where(function ($progress): void {

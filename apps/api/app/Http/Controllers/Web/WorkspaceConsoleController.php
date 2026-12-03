@@ -518,9 +518,17 @@ class WorkspaceConsoleController extends Controller
             'header' => (string) ($payload['header'] ?? ''),
             'body' => (string) ($payload['body'] ?? $payload['html_body'] ?? ''),
             'send_type' => (string) ($setup['send_type'] ?? 'delay'),
+            'total_send' => (int) ($params['total_send'] ?? 1),
             'sleep_email' => (int) ($params['sleep_email'] ?? 0),
             'sleep_ip' => (int) ($params['sleep_ip'] ?? 0),
             'fraction_ip' => (int) ($params['fraction_ip'] ?? 1),
+            'seed_every' => (int) ($params['seed_every'] ?? 0),
+            'bounce_limit' => (int) ($params['bounce_limit'] ?? 0),
+            'duplicate_data' => (int) ($params['duplicate_data'] ?? 1),
+            'auto_failover_enabled' => (bool) ($setup['auto_failover_enabled'] ?? false),
+            'failover_error_patterns' => (string) ($setup['failover_error_patterns'] ?? '421, rate limit, too many connections, temporarily deferred, user complaints'),
+            'failover_threshold' => (int) ($setup['failover_threshold'] ?? 5),
+            'failover_purge_spool' => (bool) ($setup['failover_purge_spool'] ?? true),
             'route_option' => $route,
             'ip_ids' => array_values(array_map('strval', (array) ($setup['ip_ids'] ?? []))),
             'available_ips' => $availableIps,
@@ -542,9 +550,17 @@ class WorkspaceConsoleController extends Controller
             'header' => ['required', 'string', 'max:50000'],
             'body' => ['required', 'string', 'max:1000000'],
             'send_type' => ['required', Rule::in(CampaignSendTypeCatalog::forCampaignKind('marketing'))],
+            'total_send' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
             'sleep_email' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
             'sleep_ip' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
             'fraction_ip' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
+            'seed_every' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'bounce_limit' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'duplicate_data' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
+            'auto_failover_enabled' => ['sometimes', 'boolean'],
+            'failover_error_patterns' => ['nullable', 'string', 'max:2000'],
+            'failover_threshold' => ['sometimes', 'integer', 'min:1', 'max:500'],
+            'failover_purge_spool' => ['sometimes', 'boolean'],
             'ip_ids' => ['nullable', 'array', 'max:1000'],
             'ip_ids.*' => ['string', 'max:80', 'distinct'],
         ]);
@@ -583,12 +599,24 @@ class WorkspaceConsoleController extends Controller
             }
         }
 
+        $totalSend = max(1, (int) ($data['total_send'] ?? $existingSetup['parameters']['total_send'] ?? 1));
         $sleepEmail = (int) ($data['sleep_email'] ?? $existingSetup['parameters']['sleep_email'] ?? 0);
         $sleepIp = (int) ($data['sleep_ip'] ?? $existingSetup['parameters']['sleep_ip'] ?? 0);
         $fractionIp = max(1, (int) ($data['fraction_ip'] ?? $existingSetup['parameters']['fraction_ip'] ?? 1));
+        $seedEvery = max(0, (int) ($data['seed_every'] ?? $existingSetup['parameters']['seed_every'] ?? 0));
+        $bounceLimit = max(0, (int) ($data['bounce_limit'] ?? $existingSetup['parameters']['bounce_limit'] ?? 0));
+        $duplicateData = max(1, (int) ($data['duplicate_data'] ?? $existingSetup['parameters']['duplicate_data'] ?? 1));
         $sendType = (string) $data['send_type'];
+        $rawFailoverPatterns = (string) ($data['failover_error_patterns'] ?? ($existingSetup['failover_error_patterns'] ?? '421, rate limit, too many connections, temporarily deferred, user complaints'));
+        $normalizedFailoverPatterns = implode(', ', array_values(array_unique(array_filter(array_map(
+            static fn (string $item): string => trim($item),
+            preg_split('/[\r\n,;]+/', $rawFailoverPatterns) ?: [],
+        ), static fn (string $item): bool => $item !== ''))));
+        $autoFailoverEnabled = (bool) ($data['auto_failover_enabled'] ?? false);
+        $failoverThreshold = (int) ($data['failover_threshold'] ?? ($existingSetup['failover_threshold'] ?? 5));
+        $failoverPurgeSpool = (bool) ($data['failover_purge_spool'] ?? false);
 
-        DB::transaction(function () use ($record, $revision, $data, $requestedIpIds, $sleepEmail, $sleepIp, $fractionIp, $sendType): void {
+        DB::transaction(function () use ($record, $revision, $data, $requestedIpIds, $totalSend, $sleepEmail, $sleepIp, $fractionIp, $seedEvery, $bounceLimit, $duplicateData, $sendType, $autoFailoverEnabled, $normalizedFailoverPatterns, $failoverThreshold, $failoverPurgeSpool): void {
             $lockedRevision = $record->revisions()->whereKey($revision->getKey())->lockForUpdate()->firstOrFail();
             $payload = (array) $lockedRevision->payload;
             $setup = (array) ($payload['send_setup'] ?? []);
@@ -598,10 +626,18 @@ class WorkspaceConsoleController extends Controller
             $payload['body'] = (string) $data['body'];
             $setup['ip_ids'] = $requestedIpIds;
             $setup['send_type'] = $sendType;
+            $params['total_send'] = $totalSend;
             $params['sleep_email'] = $sleepEmail;
             $params['sleep_ip'] = $sleepIp;
             $params['fraction_ip'] = $fractionIp;
+            $params['seed_every'] = $seedEvery;
+            $params['bounce_limit'] = $bounceLimit;
+            $params['duplicate_data'] = $duplicateData;
             $setup['parameters'] = $params;
+            $setup['auto_failover_enabled'] = $autoFailoverEnabled;
+            $setup['failover_error_patterns'] = $normalizedFailoverPatterns;
+            $setup['failover_threshold'] = $failoverThreshold;
+            $setup['failover_purge_spool'] = $failoverPurgeSpool;
             $payload['send_setup'] = $setup;
 
             $lockedRevision->forceFill(['payload' => $payload])->save();

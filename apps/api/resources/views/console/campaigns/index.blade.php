@@ -399,7 +399,7 @@
                                             <button type="button" class="btn btn-danger btn-sm campaign-send-danger" data-campaign-stop-open data-campaign-name="{{ $campaign->name }}" data-stop-url="{{ route('console.campaigns.send-stop', [$workspace->id, $campaign->id, $sendRun->id]) }}" aria-label="Stop sending {{ $campaign->name }}"><i class="fas fa-stop mr-1" aria-hidden="true"></i>STOP</button>
                                         </div>
                                         <div><span class="badge badge-warning">PAUSED</span></div>
-                                    @elseif ($sendRun && in_array($sendRun->state, ['completed', 'needs_review', 'stopped'], true))
+                                    @elseif ($sendRun && in_array($sendRun->state, ['completed', 'needs_review'], true))
                                         <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="This revision already has a send record. Revise or clone the campaign before sending again." aria-label="Campaign revision already sent"><i class="fas fa-paper-plane text-muted" aria-hidden="true"></i></button>
                                         <div><span class="badge badge-secondary">REVISION SENT</span></div>
                                     @elseif ($campaign->send_ready)
@@ -647,13 +647,81 @@
                 </div>
             </div>
             <div class="form-row">
-                <div class="form-group col-md-4 mb-2">
+                <div class="form-group col-md-3 mb-2">
+                    <label for="campaign-qe-total-send">Total Send</label>
+                    <input id="campaign-qe-total-send" name="total_send" type="number" min="1" class="form-control form-control-sm">
+                </div>
+                <div class="form-group col-md-3 mb-2">
                     <label for="campaign-qe-fraction-ip">Fraction IP</label>
                     <input id="campaign-qe-fraction-ip" name="fraction_ip" type="number" min="1" class="form-control form-control-sm">
+                </div>
+                <div class="form-group col-md-3 mb-2">
+                    <label for="campaign-qe-seed-every">Test / Seed Every</label>
+                    <input id="campaign-qe-seed-every" name="seed_every" type="number" min="0" class="form-control form-control-sm">
+                </div>
+                <div class="form-group col-md-3 mb-2">
+                    <label for="campaign-qe-bounce-limit">Bounce Limit</label>
+                    <input id="campaign-qe-bounce-limit" name="bounce_limit" type="number" min="0" class="form-control form-control-sm">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group col-md-4 mb-2">
+                    <label for="campaign-qe-duplicate-data">Duplicate Data</label>
+                    <input id="campaign-qe-duplicate-data" name="duplicate_data" type="number" min="1" class="form-control form-control-sm">
                 </div>
                 <div class="form-group col-md-8 mb-2">
                     <label for="campaign-qe-ips">Selected IPs / Routes</label>
                     <select id="campaign-qe-ips" name="ip_ids[]" class="form-control form-control-sm" multiple size="4"></select>
+                </div>
+            </div>
+            <div class="border rounded p-2 mb-2 bg-light" id="qe-failover-card">
+                <div class="d-flex align-items-center justify-content-between flex-wrap">
+                    <div class="d-flex align-items-center">
+                        <i class="fas fa-shield-alt text-primary mr-2" aria-hidden="true"></i>
+                        <strong class="small">Automated PMTA Deferral Failover (Circuit Breaker)</strong>
+                    </div>
+                    <div class="d-flex align-items-center">
+                        <span id="qe-failover-pattern-count" class="badge badge-primary mr-2 d-none">0 queue errors</span>
+                        <div class="custom-control custom-switch mb-0">
+                            <input type="checkbox" class="custom-control-input" id="qe-auto-failover-toggle" name="auto_failover_enabled" value="1">
+                            <label class="custom-control-label small font-weight-bold" for="qe-auto-failover-toggle">Enable</label>
+                        </div>
+                    </div>
+                </div>
+                <div id="qe-auto-failover-options" class="d-none mt-2 pt-2 border-top">
+                    <input id="qe-failover-error-patterns" name="failover_error_patterns" type="hidden" value="">
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                        <label for="qe-failover-error-input" class="small font-weight-bold mb-0">Target Queue &amp; Deferral Errors</label>
+                        <div class="small">
+                            <button type="button" id="qe-failover-reset-defaults" class="btn btn-link btn-sm p-0 mr-2">Reset defaults</button>
+                            <button type="button" id="qe-failover-clear-all" class="btn btn-link btn-sm text-muted p-0">Clear all</button>
+                        </div>
+                    </div>
+                    <div id="qe-failover-tags-list" class="d-flex flex-wrap border rounded bg-white p-2 mb-2" style="gap: 6px; min-height: 38px;"></div>
+                    <div class="input-group input-group-sm mb-2">
+                        <input id="qe-failover-error-input" type="text" class="form-control" placeholder="Add queue error or SMTP code (e.g. 451, try again later)">
+                        <div class="input-group-append">
+                            <button type="button" id="qe-failover-error-add" class="btn btn-primary"><i class="fas fa-plus mr-1" aria-hidden="true"></i>Add Error</button>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center mb-2" style="gap: 5px;">
+                        <span class="small text-muted font-weight-bold mr-1">Quick add:</span>
+                        @foreach (['421', '451', '452', 'rate limit', 'too many connections', 'temporarily deferred', 'user complaints', 'try again later', 'over quota', 'blocked'] as $preset)
+                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="border-radius: 999px; font-size: 10px;" data-qe-failover-preset="{{ $preset }}">+ {{ $preset }}</button>
+                        @endforeach
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group col-md-6 mb-1">
+                            <label for="qe-failover-threshold" class="small font-weight-bold mb-1">Error Threshold</label>
+                            <input id="qe-failover-threshold" name="failover_threshold" type="number" min="1" max="500" class="form-control form-control-sm" value="5">
+                        </div>
+                        <div class="form-group col-md-6 mb-1 d-flex align-items-center pt-3">
+                            <div class="custom-control custom-switch">
+                                <input type="checkbox" class="custom-control-input" id="qe-failover-purge-spool" name="failover_purge_spool" value="1">
+                                <label class="custom-control-label small" for="qe-failover-purge-spool">Purge PMTA Queue on Failover</label>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="form-group mb-2">
@@ -2397,6 +2465,100 @@
             const qeSubtitle = document.getElementById('campaign-quick-edit-subtitle');
             const qeIps = document.getElementById('campaign-qe-ips');
             const qeSubmit = document.getElementById('campaign-qe-submit');
+            const qeFailoverToggle = document.getElementById('qe-auto-failover-toggle');
+            const qeFailoverOptions = document.getElementById('qe-auto-failover-options');
+            const qeFailoverHidden = document.getElementById('qe-failover-error-patterns');
+            const qeFailoverTags = document.getElementById('qe-failover-tags-list');
+            const qeFailoverInput = document.getElementById('qe-failover-error-input');
+            const qeFailoverAdd = document.getElementById('qe-failover-error-add');
+            const qeFailoverReset = document.getElementById('qe-failover-reset-defaults');
+            const qeFailoverClear = document.getElementById('qe-failover-clear-all');
+            const qeFailoverCount = document.getElementById('qe-failover-pattern-count');
+            const qeFailoverPresets = Array.from(document.querySelectorAll('[data-qe-failover-preset]'));
+            const QE_DEFAULT_PATTERNS = ['421', 'rate limit', 'too many connections', 'temporarily deferred', 'user complaints'];
+            let qeFailoverPatterns = [];
+            const parseQePatterns = (raw) => {
+                const seen = new Set();
+                const out = [];
+                String(raw || '').split(/[\r\n,;]+/).forEach((part) => {
+                    const t = part.trim();
+                    if (t && !seen.has(t.toLowerCase())) {
+                        seen.add(t.toLowerCase());
+                        out.push(t);
+                    }
+                });
+                return out;
+            };
+            const renderQeFailover = () => {
+                if (!qeFailoverHidden || !qeFailoverTags) return;
+                qeFailoverHidden.value = qeFailoverPatterns.join(', ');
+                qeFailoverTags.innerHTML = '';
+                if (qeFailoverCount) {
+                    qeFailoverCount.textContent = `${qeFailoverPatterns.length} queue ${qeFailoverPatterns.length === 1 ? 'error' : 'errors'}`;
+                }
+                if (qeFailoverPatterns.length === 0) {
+                    qeFailoverTags.innerHTML = '<span class="small text-muted">No queue errors configured yet.</span>';
+                } else {
+                    qeFailoverPatterns.forEach((p, idx) => {
+                        const chip = document.createElement('span');
+                        chip.className = 'badge badge-light border text-primary px-2 py-1 d-inline-flex align-items-center';
+                        chip.style.gap = '6px';
+                        const code = document.createElement('span');
+                        code.textContent = p;
+                        const rm = document.createElement('button');
+                        rm.type = 'button';
+                        rm.className = 'btn btn-link btn-sm p-0 text-danger';
+                        rm.style.lineHeight = '1';
+                        rm.innerHTML = '&times;';
+                        rm.addEventListener('click', () => { qeFailoverPatterns.splice(idx, 1); renderQeFailover(); });
+                        chip.append(code, rm);
+                        qeFailoverTags.appendChild(chip);
+                    });
+                }
+                const active = new Set(qeFailoverPatterns.map((x) => x.toLowerCase()));
+                qeFailoverPresets.forEach((b) => {
+                    const pr = String(b.dataset.qeFailoverPreset || '');
+                    const on = active.has(pr.toLowerCase());
+                    b.classList.toggle('btn-primary', on);
+                    b.classList.toggle('btn-outline-secondary', !on);
+                    b.textContent = `${on ? '✓' : '+'} ${pr}`;
+                });
+            };
+            const addQePatterns = (raw) => {
+                const incoming = parseQePatterns(raw);
+                if (incoming.length === 0) return;
+                const existing = new Set(qeFailoverPatterns.map((x) => x.toLowerCase()));
+                incoming.forEach((x) => { if (!existing.has(x.toLowerCase())) { existing.add(x.toLowerCase()); qeFailoverPatterns.push(x); } });
+                renderQeFailover();
+            };
+            const syncQeFailoverVisibility = () => {
+                const on = Boolean(qeFailoverToggle?.checked);
+                qeFailoverOptions?.classList.toggle('d-none', !on);
+                qeFailoverCount?.classList.toggle('d-none', !on);
+            };
+            qeFailoverToggle?.addEventListener('change', syncQeFailoverVisibility);
+            const commitQeInput = () => {
+                if (qeFailoverInput && qeFailoverInput.value.trim() !== '') {
+                    addQePatterns(qeFailoverInput.value);
+                    qeFailoverInput.value = '';
+                }
+            };
+            qeFailoverAdd?.addEventListener('click', () => { commitQeInput(); qeFailoverInput?.focus(); });
+            qeFailoverInput?.addEventListener('blur', commitQeInput);
+            qeFailoverInput?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); commitQeInput(); }
+            });
+            qeFailoverInput?.addEventListener('paste', (e) => {
+                const pasted = e.clipboardData?.getData('text') || '';
+                if (/[\r\n,;]/.test(pasted)) { e.preventDefault(); addQePatterns(pasted); qeFailoverInput.value = ''; }
+            });
+            qeFailoverPresets.forEach((b) => b.addEventListener('click', () => {
+                const pr = String(b.dataset.qeFailoverPreset || '').trim();
+                const idx = qeFailoverPatterns.findIndex((x) => x.toLowerCase() === pr.toLowerCase());
+                if (idx >= 0) { qeFailoverPatterns.splice(idx, 1); renderQeFailover(); } else { addQePatterns(pr); }
+            }));
+            qeFailoverReset?.addEventListener('click', () => { qeFailoverPatterns = [...QE_DEFAULT_PATTERNS]; renderQeFailover(); });
+            qeFailoverClear?.addEventListener('click', () => { qeFailoverPatterns = []; renderQeFailover(); });
             let qeUpdateUrl = '';
             if (qeDialog && qeForm) {
                 const closeQe = () => { if (qeDialog.open) qeDialog.close(); };
@@ -2422,9 +2584,19 @@
                             if (!res.ok) throw new Error(data.message || 'Could not load campaign settings.');
                             if (qeSubtitle) qeSubtitle.textContent = `${data.name || 'Campaign'} — edits apply without interrupting active sends.`;
                             document.getElementById('campaign-qe-send-type').value = data.send_type || 'delay';
+                            document.getElementById('campaign-qe-total-send').value = String(data.total_send ?? 1);
                             document.getElementById('campaign-qe-sleep-email').value = String(data.sleep_email ?? 0);
                             document.getElementById('campaign-qe-sleep-ip').value = String(data.sleep_ip ?? 0);
                             document.getElementById('campaign-qe-fraction-ip').value = String(data.fraction_ip ?? 1);
+                            document.getElementById('campaign-qe-seed-every').value = String(data.seed_every ?? 0);
+                            document.getElementById('campaign-qe-bounce-limit').value = String(data.bounce_limit ?? 0);
+                            document.getElementById('campaign-qe-duplicate-data').value = String(data.duplicate_data ?? 1);
+                            if (qeFailoverToggle) qeFailoverToggle.checked = Boolean(data.auto_failover_enabled);
+                            document.getElementById('qe-failover-threshold').value = String(data.failover_threshold ?? 5);
+                            document.getElementById('qe-failover-purge-spool').checked = Boolean(data.failover_purge_spool ?? true);
+                            qeFailoverPatterns = parseQePatterns(data.failover_error_patterns || QE_DEFAULT_PATTERNS.join(', '));
+                            renderQeFailover();
+                            syncQeFailoverVisibility();
                             document.getElementById('campaign-qe-header').value = data.header || '';
                             document.getElementById('campaign-qe-body').value = data.body || '';
                             if (qeIps) {
@@ -2445,6 +2617,7 @@
                 });
                 qeForm.addEventListener('submit', async (event) => {
                     event.preventDefault();
+                    commitQeInput();
                     if (!qeUpdateUrl) return;
                     if (qeSubmit) qeSubmit.disabled = true;
                     try {

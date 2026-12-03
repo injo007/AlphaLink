@@ -1818,6 +1818,54 @@
                 banner.append(bannerLeft, bannerRight);
                 container.append(banner);
 
+                const sr = data.send_run || null;
+                const kpiBar = document.createElement('div');
+                kpiBar.className = 'mb-3 p-3 rounded text-white shadow-sm';
+                kpiBar.style.background = 'linear-gradient(125deg, #131836 0%, #1e2352 55%, #2a1d54 100%)';
+                kpiBar.style.border = '1px solid rgba(122, 60, 255, 0.35)';
+                const isLive = sr && ['running', 'planned'].includes(sr.state);
+                kpiBar.innerHTML = `
+                    <div class="d-flex align-items-center justify-content-between flex-wrap mb-2" style="gap: 8px;">
+                        <div class="d-flex align-items-center" style="gap: 8px;">
+                            <span class="badge ${isLive ? 'badge-success' : 'badge-secondary'} px-2 py-1">
+                                <i class="fas fa-circle mr-1" style="font-size: 8px;"></i> ${isLive ? 'LIVE STREAM' : (sr ? sr.state.toUpperCase() : 'NO RUN YET')}
+                            </span>
+                            <strong class="small">${escapeHtml(data.campaign_name || 'Campaign')}</strong>
+                        </div>
+                        <span class="small font-mono" style="color: #b8c2ff;">${sr ? `${Number(sr.processed || 0).toLocaleString()} / ${Number(sr.total || 0).toLocaleString()} (${sr.percent || 0}%)` : '0 / 0 (0%)'}</span>
+                    </div>
+                    <div class="progress mb-3" style="height: 7px; background: rgba(255,255,255,0.12); border-radius: 99px;">
+                        <div class="progress-bar" style="width: ${sr ? (sr.percent || 0) : 0}%; background: linear-gradient(90deg, #4888f4, #9a4cff); border-radius: 99px;"></div>
+                    </div>
+                    <div class="row text-center">
+                        <div class="col-6 col-md-3 mb-1">
+                            <div class="p-2 rounded" style="background: rgba(255,255,255,0.06);">
+                                <div class="small" style="color: #9aa7d6; font-size: 10px; text-transform: uppercase;">Processed</div>
+                                <div class="h5 mb-0 font-weight-bold text-white">${sr ? Number(sr.processed || 0).toLocaleString() : 0}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 mb-1">
+                            <div class="p-2 rounded" style="background: rgba(16, 185, 129, 0.14);">
+                                <div class="small" style="color: #6ee7b7; font-size: 10px; text-transform: uppercase;">Accepted</div>
+                                <div class="h5 mb-0 font-weight-bold" style="color: #34d399;">${sr ? Number(sr.accepted || 0).toLocaleString() : 0}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 mb-1">
+                            <div class="p-2 rounded" style="background: rgba(239, 68, 68, 0.14);">
+                                <div class="small" style="color: #fca5a5; font-size: 10px; text-transform: uppercase;">Rejected / Bounced</div>
+                                <div class="h5 mb-0 font-weight-bold" style="color: #f87171;">${sr ? Number(sr.rejected || 0).toLocaleString() : 0}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 mb-1">
+                            <div class="p-2 rounded" style="background: rgba(245, 158, 11, 0.14);">
+                                <div class="small" style="color: #fcd34d; font-size: 10px; text-transform: uppercase;">Suppressed / Uncertain</div>
+                                <div class="h5 mb-0 font-weight-bold" style="color: #fbbf24;">${sr ? Number((sr.suppressed || 0) + (sr.uncertain || 0)).toLocaleString() : 0}</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                container.append(kpiBar);
+
                 const row = document.createElement('div');
                 row.className = 'row';
 
@@ -1951,6 +1999,58 @@
 
                 row.append(colDomains, colEvents);
                 container.append(row);
+
+                const attemptsCard = document.createElement('div');
+                attemptsCard.className = 'card shadow-sm border mt-2';
+                attemptsCard.innerHTML = `
+                    <div class="card-header bg-white font-weight-bold py-2 border-bottom d-flex align-items-center justify-content-between">
+                        <div><i class="fas fa-stream text-primary mr-1"></i> Live Email &amp; Error Stream</div>
+                        <small class="text-muted">Latest 25 delivery attempts</small>
+                    </div>
+                `;
+                const attemptsBody = document.createElement('div');
+                attemptsBody.className = 'card-body p-0';
+                const attempts = data.recent_attempts || [];
+                if (attempts.length === 0) {
+                    attemptsBody.innerHTML = `<div class="p-3 text-center text-muted small">No delivery attempts recorded for the latest run yet.</div>`;
+                } else {
+                    const wrap = document.createElement('div');
+                    wrap.className = 'table-responsive';
+                    wrap.style.maxHeight = '260px';
+                    const tbl = document.createElement('table');
+                    tbl.className = 'table table-sm table-hover mb-0 font-size-sm';
+                    tbl.innerHTML = `
+                        <thead class="bg-light">
+                            <tr>
+                                <th>Email</th>
+                                <th>Status</th>
+                                <th>Transport</th>
+                                <th>Error / Response</th>
+                                <th class="text-right">Time</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    `;
+                    const atBody = tbl.querySelector('tbody');
+                    attempts.forEach((att) => {
+                        const st = String(att.state || '').toLowerCase();
+                        const badgeClass = st === 'accepted' ? 'badge-success' : (st === 'rejected' || st === 'failed' ? 'badge-danger' : (st === 'suppressed' ? 'badge-warning' : 'badge-secondary'));
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `
+                            <td class="font-mono small">${escapeHtml(att.email || '—')}</td>
+                            <td><span class="badge ${badgeClass}">${escapeHtml(st.toUpperCase() || 'UNKNOWN')}</span></td>
+                            <td class="small text-muted">${escapeHtml(att.transport || '—')}</td>
+                            <td class="small font-mono ${att.error ? 'text-danger' : 'text-muted'}">${escapeHtml(att.error || 'OK')}</td>
+                            <td class="small text-muted text-right">${escapeHtml(att.time || '—')}</td>
+                        `;
+                        atBody.append(tr);
+                    });
+                    wrap.append(tbl);
+                    attemptsBody.append(wrap);
+                }
+                attemptsCard.append(attemptsBody);
+                container.append(attemptsCard);
+
                 target.append(container);
             };
 

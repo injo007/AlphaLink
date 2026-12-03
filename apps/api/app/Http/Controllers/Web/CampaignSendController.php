@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ProcessCampaignSendRun;
 use App\Models\AuditEvent;
 use App\Models\Campaign;
+use App\Models\CampaignDeliveryAttempt;
 use App\Models\CampaignRecipientSnapshot;
 use App\Models\CampaignSendRun;
 use App\Services\Authorization\WorkspaceAccess;
@@ -337,6 +338,24 @@ class CampaignSendController extends Controller
             ? (int) $sendRun->accepted_count + (int) $sendRun->rejected_count + (int) $sendRun->suppressed_count + (int) $sendRun->uncertain_count
             : 0;
 
+        $recentAttempts = $sendRun
+            ? CampaignDeliveryAttempt::query()
+                ->with('snapshotItem:id,email')
+                ->where('send_run_id', $sendRun->getKey())
+                ->latest('created_at')
+                ->limit(25)
+                ->get(['id', 'snapshot_item_id', 'state', 'transport_code', 'error_code', 'started_at', 'finished_at', 'created_at'])
+                ->map(fn (CampaignDeliveryAttempt $attempt): array => [
+                    'email' => (string) ($attempt->snapshotItem?->email ?? '—'),
+                    'state' => (string) $attempt->state,
+                    'transport' => (string) ($attempt->transport_code ?? ''),
+                    'error' => (string) ($attempt->error_code ?? ''),
+                    'time' => ($attempt->finished_at ?? $attempt->started_at ?? $attempt->created_at)?->format('H:i:s') ?? '',
+                ])
+                ->values()
+                ->all()
+            : [];
+
         return response()->json([
             'campaign_id' => $campaign->getKey(),
             'campaign_name' => $campaign->name,
@@ -347,6 +366,7 @@ class CampaignSendController extends Controller
             'domains' => $domainDetails,
             'disabled_domains' => $disabledDomains,
             'events' => $events,
+            'recent_attempts' => $recentAttempts,
             'send_run' => $sendRun ? [
                 'id' => $sendRun->getKey(),
                 'state' => $sendRun->state,
@@ -355,6 +375,8 @@ class CampaignSendController extends Controller
                 'percent' => $sendRun->recipient_count > 0 ? min(100, (int) floor($processed * 100 / $sendRun->recipient_count)) : 0,
                 'accepted' => (int) $sendRun->accepted_count,
                 'rejected' => (int) $sendRun->rejected_count,
+                'suppressed' => (int) $sendRun->suppressed_count,
+                'uncertain' => (int) $sendRun->uncertain_count,
             ] : null,
         ]);
     }

@@ -376,7 +376,7 @@ class CampaignAutoFailoverService
             return [];
         }
 
-        if (preg_match_all('/getFile\?file=([^"\'&>\s]+)/i', $logsResp->body(), $matches) !== 1 && empty($matches[1])) {
+        if (preg_match_all('/getFile\?file=([^"\'\s>]+)/i', $logsResp->body(), $matches) < 1 || empty($matches[1])) {
             return [];
         }
 

@@ -133,10 +133,27 @@ class ProcessCampaignSendRun implements ShouldQueue
                     $leaseToken,
                 );
             } else {
+                $activeDisabledSignature = json_encode($run->execution_options['disabled_domains'] ?? []);
+                $lastPmtaPollAt = microtime(true);
                 foreach ($claims as $claim) {
                 $run->refresh();
                 if ($run->state !== 'running') {
                     break;
+                }
+
+                if ((microtime(true) - $lastPmtaPollAt) >= 10.0) {
+                    $lastPmtaPollAt = microtime(true);
+                    app(CampaignAutoFailoverService::class)->inspectPmtaQueues($run);
+                    $run->refresh();
+                    if ($run->state !== 'running') {
+                        break;
+                    }
+                }
+
+                $currentDisabledSignature = json_encode($run->execution_options['disabled_domains'] ?? []);
+                if ($currentDisabledSignature !== $activeDisabledSignature) {
+                    $context = $messageBuilder->buildContext($run);
+                    $activeDisabledSignature = $currentDisabledSignature;
                 }
 
                 $item = CampaignRecipientSnapshotItem::query()
@@ -264,15 +281,18 @@ class ProcessCampaignSendRun implements ShouldQueue
                 );
                 $this->updateCampaignProgress($run);
 
-                if ($outcome !== 'accepted' && isset($message['domain']) && (string) $message['domain'] !== '') {
-                    $failover = app(CampaignAutoFailoverService::class)->recordAttemptError(
-                        $run,
-                        (string) $message['domain'],
-                        (string) ($response ?? $errorCode ?? ''),
-                        $message['server'] ?? null,
-                    );
-                    if ($failover['triggered']) {
-                        break;
+                if ($outcome !== 'accepted') {
+                    $failoverTarget = $attemptVmtaTag !== '' ? $attemptVmtaTag : (string) ($message['domain'] ?? '');
+                    if ($failoverTarget !== '') {
+                        $failover = app(CampaignAutoFailoverService::class)->recordAttemptError(
+                            $run,
+                            $failoverTarget,
+                            (string) ($response ?? $errorCode ?? ''),
+                            $message['server'] ?? null,
+                        );
+                        if ($failover['triggered']) {
+                            break;
+                        }
                     }
                 }
             }

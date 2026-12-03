@@ -98,7 +98,7 @@ class CampaignSendMessageBuilder
             $disabledDomains = array_values(array_unique(array_filter(array_map('strtolower', (array) data_get($run->execution_options, 'disabled_domains', [])))));
             if (! empty($disabledDomains)) {
                 $healthyChoices = $choices->reject(function (array $choice) use ($disabledDomains): bool {
-                    foreach (['vmta_domain', 'dns', 'name', 'username', 'vmta_name', 'ip', 'id'] as $key) {
+                    foreach (['vmta_domain', 'dns', 'name', 'username', 'vmta_name', 'pmta_name', 'ip', 'id'] as $key) {
                         $val = strtolower(trim((string) ($choice[$key] ?? '')));
                         if ($val !== '' && in_array($val, $disabledDomains, true)) {
                             return true;

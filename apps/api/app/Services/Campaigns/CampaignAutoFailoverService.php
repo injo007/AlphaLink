@@ -93,7 +93,7 @@ class CampaignAutoFailoverService
             return ['triggered' => false, 'domain' => $domain, 'action' => null, 'message' => 'Auto-failover disabled'];
         }
 
-        $domain = strtolower(trim($domain));
+        $domain = $this->normalizeVmtaKey($run, $domain);
         if ($domain === '' || ! $this->matchesErrorPattern($run, $errorText)) {
             return ['triggered' => false, 'domain' => $domain, 'action' => null, 'message' => 'Error does not match failover pattern'];
         }
@@ -295,8 +295,9 @@ class CampaignAutoFailoverService
             return [];
         }
         $proxy = $this->proxySettings->forWorkspace($workspace);
-        if ($proxy === null) {
-            return [];
+        $httpOptions = ['allow_redirects' => false];
+        if ($proxy !== null) {
+            $httpOptions['proxy'] = $proxy['url'];
         }
         $detected = [];
 
@@ -307,73 +308,231 @@ class CampaignAutoFailoverService
             }
 
             try {
+                // 1. Inspect currently queued/deferred messages in PMTA
                 $response = Http::connectTimeout(2)
                     ->timeout(4)
-                    ->withOptions(['allow_redirects' => false, 'proxy' => $proxy['url']])
+                    ->withOptions($httpOptions)
                     ->get($endpoint.'/command', [
                         'format' => 'xml',
                         'command' => 'show queues',
                     ]);
 
-                if (! $response->successful()) {
-                    continue;
-                }
+                if ($response->successful()) {
+                    $xml = @simplexml_load_string($response->body(), '\\SimpleXMLElement', LIBXML_NONET | LIBXML_NOBLANKS);
+                    if ($xml) {
+                        $queues = $xml->xpath('//queue') ?: [];
+                        foreach ($queues as $qNode) {
+                            $qVmta = strtolower(trim((string) ($qNode->vmta ?? $qNode['vmta'] ?? '')));
+                            $qName = strtolower(trim((string) ($qNode->name ?? $qNode->domain ?? $qNode['name'] ?? $qNode['domain'] ?? '')));
+                            if ($qVmta === '' && str_contains($qName, '/')) {
+                                [, $qVmta] = explode('/', $qName, 2);
+                            }
+                            $qError = trim((string) ($qNode->lastError ?? $qNode['lastError'] ?? $qNode->error ?? $qNode['error'] ?? ''));
+                            $qCount = max(1, (int) ($qNode->rcpt ?? $qNode['rcpt'] ?? $qNode->count ?? $qNode['count'] ?? 1));
 
-                $xml = @simplexml_load_string($response->body(), '\\SimpleXMLElement', LIBXML_NONET | LIBXML_NOBLANKS);
-                if (! $xml) {
-                    continue;
-                }
-
-                // Parse XML queues
-                $queues = $xml->xpath('//queue') ?: [];
-                foreach ($queues as $qNode) {
-                    $qVmta = strtolower(trim((string) ($qNode->vmta ?? $qNode['vmta'] ?? '')));
-                    $qRecipientDomain = strtolower(trim((string) ($qNode->name ?? $qNode->domain ?? $qNode['name'] ?? $qNode['domain'] ?? '')));
-                    $qError = trim((string) ($qNode->lastError ?? $qNode['lastError'] ?? $qNode->error ?? $qNode['error'] ?? ''));
-                    $qCount = max(1, (int) ($qNode->rcpt ?? $qNode['rcpt'] ?? $qNode->count ?? $qNode['count'] ?? 1));
-
-                    if ($qError !== '' && $this->matchesErrorPattern($run, $qError)) {
-                        $targetKey = $qVmta !== '' ? $qVmta : $qRecipientDomain;
-                        $detected[] = [
-                            'domain' => $targetKey,
-                            'queue' => $qVmta !== '' ? $qVmta : $qRecipientDomain,
-                            'error' => $qError,
-                            'count' => $qCount,
-                        ];
-                        $this->recordAttemptError($run, $targetKey, $qError, $server, $qCount);
-                    }
-                }
-
-                // Also inspect PMTA Last Errors (/status?format=xml) for immediate 5xx bounces (e.g. 550 5.7.25)
-                $statusResp = Http::connectTimeout(2)
-                    ->timeout(4)
-                    ->withOptions(['allow_redirects' => false, 'proxy' => $proxy['url']])
-                    ->get($endpoint.'/status', ['format' => 'xml']);
-                if ($statusResp->successful()) {
-                    $statusXml = @simplexml_load_string($statusResp->body(), '\\SimpleXMLElement', LIBXML_NONET | LIBXML_NOBLANKS);
-                    if ($statusXml) {
-                        $errorNodes = $statusXml->xpath('//lastErrors//error | //error') ?: [];
-                        foreach ($errorNodes as $errNode) {
-                            $errVmta = strtolower(trim((string) ($errNode->vmta ?? $errNode['vmta'] ?? '')));
-                            $errText = trim((string) ($errNode->text ?? $errNode->message ?? $errNode->error ?? (string) $errNode));
-                            if ($errVmta !== '' && $errText !== '' && $this->matchesErrorPattern($run, $errText)) {
+                            if ($qError !== '' && $this->matchesErrorPattern($run, $qError)) {
+                                $targetKey = $this->normalizeVmtaKey($run, $qVmta !== '' ? $qVmta : $qName);
                                 $detected[] = [
-                                    'domain' => $errVmta,
-                                    'queue' => $errVmta,
-                                    'error' => $errText,
-                                    'count' => 1,
+                                    'domain' => $targetKey,
+                                    'queue' => $qVmta !== '' ? $qVmta : $qName,
+                                    'error' => $qError,
+                                    'count' => $qCount,
                                 ];
-                                $this->recordAttemptError($run, $errVmta, $errText, $server, 1);
+                                $this->recordAttemptError($run, $targetKey, $qError, $server, $qCount);
                             }
                         }
                     }
                 }
+
+                // 2. Inspect PMTA live accounting bounce/transient CSV files via /logs + /getFile
+                $detected = array_merge($detected, $this->inspectPmtaAccountingLogs($run, $server, $endpoint, $httpOptions));
             } catch (Throwable $e) {
                 // Ignore transient PMTA connection timeouts
             }
         }
 
         return $detected;
+    }
+
+    /**
+     * Parse PMTA live bounce/transient accounting CSVs from /logs -> /getFile.
+     *
+     * @param  array<string, mixed>  $httpOptions
+     * @return list<array{domain: string, queue: string, error: string, count: int}>
+     */
+    private function inspectPmtaAccountingLogs(
+        CampaignSendRun $run,
+        ManagedServer $server,
+        string $endpoint,
+        array $httpOptions,
+    ): array {
+        $detected = [];
+        $logsResp = Http::connectTimeout(2)
+            ->timeout(4)
+            ->withOptions($httpOptions)
+            ->get($endpoint.'/logs');
+
+        if (! $logsResp->successful()) {
+            return [];
+        }
+
+        if (preg_match_all('/getFile\?file=([^"\'&>\s]+)/i', $logsResp->body(), $matches) !== 1 && empty($matches[1])) {
+            return [];
+        }
+
+        $bounceFiles = [];
+        $transientFiles = [];
+        foreach ($matches[1] as $rawFile) {
+            $decoded = html_entity_decode(rawurldecode($rawFile), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $base = basename($decoded);
+            if (str_starts_with($base, 'b-') && str_ends_with($base, '.csv')) {
+                $bounceFiles[$base] = $decoded;
+            } elseif (str_starts_with($base, 't-') && str_ends_with($base, '.csv')) {
+                $transientFiles[$base] = $decoded;
+            }
+        }
+
+        krsort($bounceFiles);
+        krsort($transientFiles);
+        $targetFiles = array_merge(array_slice($bounceFiles, 0, 2, true), array_slice($transientFiles, 0, 1, true));
+        if ($targetFiles === []) {
+            return [];
+        }
+
+        $runId = (string) $run->getKey();
+        $processedHashes = array_values((array) data_get($run->execution_options, 'pmta_processed_hashes', []));
+        $hashLookup = array_flip($processedHashes);
+        $recentBounces = array_values((array) data_get($run->execution_options, 'pmta_recent_bounces', []));
+        $newEntries = [];
+
+        foreach ($targetFiles as $filePath) {
+            $csvResp = Http::connectTimeout(2)
+                ->timeout(5)
+                ->withOptions($httpOptions)
+                ->get($endpoint.'/getFile', ['file' => $filePath]);
+
+            if (! $csvResp->successful()) {
+                continue;
+            }
+
+            $lines = preg_split("/\r\n|\n|\r/", trim($csvResp->body())) ?: [];
+            if (count($lines) < 2) {
+                continue;
+            }
+
+            $headers = array_map(static fn ($h): string => trim((string) $h), str_getcsv(array_shift($lines)));
+            $colIndex = array_flip($headers);
+            $idxVmta = $colIndex['vmta'] ?? null;
+            $idxJob = $colIndex['jobId'] ?? null;
+            $idxEnv = $colIndex['envId'] ?? null;
+            $idxStatus = $colIndex['dsnStatus'] ?? null;
+            $idxDiag = $colIndex['dsnDiag'] ?? null;
+            $idxRcpt = $colIndex['rcpt'] ?? null;
+            $idxTime = $colIndex['timeLogged'] ?? null;
+            $idxCat = $colIndex['bounceCat'] ?? null;
+
+            foreach ($lines as $line) {
+                if (trim($line) === '') {
+                    continue;
+                }
+                $row = str_getcsv($line);
+                $jobId = $idxJob !== null ? trim((string) ($row[$idxJob] ?? '')) : '';
+                $envId = $idxEnv !== null ? trim((string) ($row[$idxEnv] ?? '')) : '';
+                if ($jobId !== '' && $jobId !== $runId) {
+                    continue;
+                }
+                if ($jobId === '' && $envId !== '' && ! str_starts_with($envId, $runId.'-')) {
+                    continue;
+                }
+
+                $rawVmta = $idxVmta !== null ? trim((string) ($row[$idxVmta] ?? '')) : '';
+                $dsnStatus = $idxStatus !== null ? trim((string) ($row[$idxStatus] ?? '')) : '';
+                $dsnDiag = $idxDiag !== null ? trim((string) ($row[$idxDiag] ?? '')) : '';
+                $rcpt = $idxRcpt !== null ? strtolower(trim((string) ($row[$idxRcpt] ?? ''))) : '';
+                $timeLogged = $idxTime !== null ? trim((string) ($row[$idxTime] ?? '')) : '';
+                $bounceCat = $idxCat !== null ? trim((string) ($row[$idxCat] ?? '')) : '';
+
+                if ($rawVmta === '' || ($dsnStatus === '' && $dsnDiag === '')) {
+                    continue;
+                }
+
+                $hash = sha1("{$envId}|{$timeLogged}|{$rawVmta}|{$rcpt}|{$dsnStatus}");
+                if (isset($hashLookup[$hash])) {
+                    continue;
+                }
+                $hashLookup[$hash] = true;
+                $processedHashes[] = $hash;
+
+                $vmtaKey = $this->normalizeVmtaKey($run, $rawVmta);
+                $errorText = trim(($dsnStatus !== '' ? $dsnStatus.' — ' : '').$dsnDiag);
+                $newEntries[] = [
+                    'vmta' => $vmtaKey,
+                    'raw_vmta' => $rawVmta,
+                    'error' => $errorText,
+                    'rcpt' => $rcpt,
+                    'dsn_status' => $dsnStatus,
+                    'category' => $bounceCat,
+                    'time' => $timeLogged,
+                ];
+            }
+        }
+
+        if ($newEntries === []) {
+            return [];
+        }
+
+        foreach (array_reverse($newEntries) as $entry) {
+            array_unshift($recentBounces, [
+                'rcpt' => $entry['rcpt'],
+                'vmta' => $entry['vmta'],
+                'dsn_status' => $entry['dsn_status'],
+                'error' => Str::limit($entry['error'], 220),
+                'category' => $entry['category'],
+                'time' => $entry['time'],
+            ]);
+        }
+
+        $options = $run->execution_options ?? [];
+        $options['pmta_processed_hashes'] = array_slice($processedHashes, -500);
+        $options['pmta_recent_bounces'] = array_slice($recentBounces, 0, 50);
+        $run->execution_options = $options;
+        $run->save();
+
+        foreach ($newEntries as $entry) {
+            if ($this->matchesErrorPattern($run, $entry['error'])) {
+                $detected[] = [
+                    'domain' => $entry['vmta'],
+                    'queue' => $entry['raw_vmta'],
+                    'error' => $entry['error'],
+                    'count' => 1,
+                ];
+                $this->recordAttemptError($run, $entry['vmta'], $entry['error'], $server, 1);
+            }
+        }
+
+        return $detected;
+    }
+
+    private function normalizeVmtaKey(CampaignSendRun $run, string $rawVmta): string
+    {
+        $normalized = strtolower(trim($rawVmta));
+        if ($normalized === '') {
+            return '';
+        }
+
+        $configured = $this->extractConfiguredDomains($run);
+        if (in_array($normalized, $configured, true)) {
+            return $normalized;
+        }
+
+        if (preg_match('/(?:^|-)([a-z]+_[a-z0-9_]+)$/', $normalized, $matches) === 1) {
+            $short = $matches[1];
+            if ($configured === [] || in_array($short, $configured, true)) {
+                return $short;
+            }
+        }
+
+        return $normalized;
     }
 
     /**

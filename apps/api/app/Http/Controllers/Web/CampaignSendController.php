@@ -299,6 +299,12 @@ class CampaignSendController extends Controller
             ->firstOrFail();
 
         $sendRun = $campaign->sendRuns->first();
+        if ($sendRun && in_array($sendRun->state, ['running', 'paused'], true)) {
+            if (\Illuminate\Support\Facades\Cache::add('pmta_failover_poll:'.$sendRun->getKey(), 1, 4)) {
+                $failoverService->inspectPmtaQueues($sendRun);
+                $sendRun->refresh();
+            }
+        }
         $setup = $campaign->latestRevision?->payload['send_setup'] ?? [];
         $configuredDomains = $sendRun ? $failoverService->extractConfiguredDomains($sendRun) : [];
         if (empty($configuredDomains) && ! empty($setup['domain'])) {
@@ -368,8 +374,16 @@ class CampaignSendController extends Controller
                 $fallbackRouteLabel = strtoupper((string) ($setup['route_option'] ?? 'PMTA'));
             }
 
+            $bouncesByEmail = [];
+            foreach ((array) data_get($sendRun->execution_options, 'pmta_recent_bounces', []) as $bounce) {
+                $bEmail = strtolower(trim((string) ($bounce['rcpt'] ?? '')));
+                if ($bEmail !== '' && ! isset($bouncesByEmail[$bEmail])) {
+                    $bouncesByEmail[$bEmail] = $bounce;
+                }
+            }
+
             $recentAttempts = $rawAttempts
-                ->map(function ($attempt) use ($contactsById, $fallbackRouteLabel): array {
+                ->map(function ($attempt) use ($contactsById, $fallbackRouteLabel, $bouncesByEmail): array {
                     $rawTransport = (string) ($attempt->transport_code ?? '');
                     $transportLabel = $rawTransport;
                     $ipVmtaLabel = $fallbackRouteLabel;
@@ -381,12 +395,27 @@ class CampaignSendController extends Controller
                         }
                     }
 
+                    $email = (string) ($contactsById->get($attempt->contact_id)?->email ?? '—');
+                    $state = (string) $attempt->state;
+                    $error = (string) ($attempt->error_code ?? '');
+                    $matchedBounce = $bouncesByEmail[strtolower($email)] ?? null;
+                    if (is_array($matchedBounce)) {
+                        $state = 'bounced';
+                        $transportLabel = trim((string) ($matchedBounce['dsn_status'] ?? '')) !== ''
+                            ? (string) $matchedBounce['dsn_status']
+                            : '550';
+                        if (trim((string) ($matchedBounce['vmta'] ?? '')) !== '') {
+                            $ipVmtaLabel = trim((string) $matchedBounce['vmta']);
+                        }
+                        $error = (string) ($matchedBounce['error'] ?? $error);
+                    }
+
                     return [
-                        'email' => (string) ($contactsById->get($attempt->contact_id)?->email ?? '—'),
+                        'email' => $email,
                         'ip_vmta' => $ipVmtaLabel,
-                        'state' => (string) $attempt->state,
+                        'state' => $state,
                         'transport' => $transportLabel,
-                        'error' => (string) ($attempt->error_code ?? ''),
+                        'error' => $error,
                         'time' => ($attempt->finished_at ?? $attempt->started_at ?? $attempt->created_at)?->format('H:i:s') ?? '',
                     ];
                 })

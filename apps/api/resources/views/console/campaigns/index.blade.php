@@ -2076,7 +2076,7 @@
                     const atBody = tbl.querySelector('tbody');
                     attempts.forEach((att) => {
                         const st = String(att.state || '').toLowerCase();
-                        const badgeClass = st === 'accepted' ? 'badge-success' : (st === 'rejected' || st === 'failed' ? 'badge-danger' : (st === 'suppressed' ? 'badge-warning' : 'badge-secondary'));
+                        const badgeClass = st === 'accepted' ? 'badge-success' : (st === 'bounced' || st === 'rejected' || st === 'failed' ? 'badge-danger' : (st === 'suppressed' ? 'badge-warning' : 'badge-secondary'));
                         const tr = document.createElement('tr');
                         const emailText = String(att.email || '—');
                         const ipVmtaText = String(att.ip_vmta || '—');

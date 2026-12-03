@@ -268,6 +268,12 @@ class CampaignAutoFailoverService
             $options['failover_removed_placeholders'][$domain],
             $options['failover_removed_setup_domain'][$domain],
         );
+        if (isset($options['pmta_recent_bounces']) && is_array($options['pmta_recent_bounces'])) {
+            $options['pmta_recent_bounces'] = array_values(array_filter(
+                $options['pmta_recent_bounces'],
+                fn ($b): bool => $this->normalizeDomain((string) ($b['vmta'] ?? '')) !== $domain,
+            ));
+        }
         $options['disabled_domains'] = $disabledDomains;
         $options['domain_error_counts'] = $errorCounts;
         $options['failover_events'] = array_slice($events, 0, 50);
@@ -298,6 +304,7 @@ class CampaignAutoFailoverService
         $options = $run->execution_options ?? [];
         $options['disabled_domains'] = [];
         $options['domain_error_counts'] = [];
+        $options['pmta_recent_bounces'] = [];
         unset(
             $options['failover_removed_ip_ids'],
             $options['failover_removed_placeholders'],
@@ -420,9 +427,9 @@ class CampaignAutoFailoverService
                 }
 
                 // 2. Inspect PMTA live accounting bounce/transient CSV files via /logs + /getFile
-                $detected = array_merge($detected, $this->inspectPmtaAccountingLogs($run, $server, $endpoint, $httpOptions));
+                $detected = array_merge($detected, $this->inspectPmtaAccountingLogs($run, $server, $endpoint, $httpOptions, $dispatchContinuation));
             } catch (Throwable $e) {
-                // Ignore transient PMTA connection timeouts
+                Log::warning("PMTA queue inspection warning on {$server->name}: ".$e->getMessage());
             }
         }
 
@@ -440,6 +447,7 @@ class CampaignAutoFailoverService
         ManagedServer $server,
         string $endpoint,
         array $httpOptions,
+        bool $dispatchContinuation = true,
     ): array {
         $detected = [];
         $logsResp = Http::connectTimeout(2)
@@ -673,15 +681,23 @@ class CampaignAutoFailoverService
             }
         }
 
+        $removedIndices = [];
+        $originalIpCount = 0;
         if (isset($setup['ip_ids']) && is_array($setup['ip_ids'])) {
+            $originalIpIds = array_values($setup['ip_ids']);
+            $originalIpCount = count($originalIpIds);
             $remainingIpIds = [];
-            foreach ($setup['ip_ids'] as $choiceId) {
+            foreach ($originalIpIds as $index => $choiceId) {
                 $idStr = (string) $choiceId;
                 if (isset($explicitlyRemovedIds[$idStr])) {
+                    $removedIndices[$index] = true;
+
                     continue;
                 }
                 $meta = $routeMeta[$idStr] ?? null;
                 if ($meta !== null && $this->routeMetaMatchesTargets($meta, $disabledTargets)) {
+                    $removedIndices[$index] = true;
+
                     continue;
                 }
                 $remainingIpIds[] = $choiceId;
@@ -689,28 +705,47 @@ class CampaignAutoFailoverService
             $setup['ip_ids'] = array_values($remainingIpIds);
         }
 
-        if ($placeholderTargets !== [] && isset($setup['placeholders']) && is_array($setup['placeholders'])) {
+        if (isset($setup['placeholders']) && is_array($setup['placeholders'])) {
             foreach ($setup['placeholders'] as $rowIndex => $row) {
                 if (! is_array($row) || ! is_array($row['data'] ?? null)) {
                     continue;
                 }
-                $setup['placeholders'][$rowIndex]['data'] = array_values(array_filter(
-                    $row['data'],
-                    fn ($line): bool => ! $this->matchesAnyLineDomain((string) $line, $placeholderTargets),
-                ));
+                $lines = array_values($row['data']);
+                $positionalMatch = $originalIpCount > 0 && count($lines) === $originalIpCount && $removedIndices !== [];
+                $keptLines = [];
+                foreach ($lines as $lineIndex => $line) {
+                    if ($positionalMatch && isset($removedIndices[$lineIndex])) {
+                        continue;
+                    }
+                    if ($placeholderTargets !== [] && $this->matchesAnyLineDomain((string) $line, $placeholderTargets)) {
+                        continue;
+                    }
+                    $keptLines[] = $line;
+                }
+                $setup['placeholders'][$rowIndex]['data'] = $keptLines;
             }
         }
 
-        if ($placeholderTargets !== [] && isset($setup['placeholder_inputs']) && is_array($setup['placeholder_inputs'])) {
+        if (isset($setup['placeholder_inputs']) && is_array($setup['placeholder_inputs'])) {
             foreach ($setup['placeholder_inputs'] as $rowIndex => $row) {
                 if (! is_array($row) || ! is_string($row['data_text'] ?? null)) {
                     continue;
                 }
-                $lines = preg_split('/\r\n|\r|\n/', $row['data_text']) ?: [];
-                $kept = array_values(array_filter(
-                    $lines,
-                    fn (string $line): bool => trim($line) !== '' && ! $this->matchesAnyLineDomain($line, $placeholderTargets),
+                $lines = array_values(array_filter(
+                    preg_split('/\r\n|\r|\n/', $row['data_text']) ?: [],
+                    static fn (string $line): bool => trim($line) !== '',
                 ));
+                $positionalMatch = $originalIpCount > 0 && count($lines) === $originalIpCount && $removedIndices !== [];
+                $kept = [];
+                foreach ($lines as $lineIndex => $line) {
+                    if ($positionalMatch && isset($removedIndices[$lineIndex])) {
+                        continue;
+                    }
+                    if ($placeholderTargets !== [] && $this->matchesAnyLineDomain($line, $placeholderTargets)) {
+                        continue;
+                    }
+                    $kept[] = $line;
+                }
                 $setup['placeholder_inputs'][$rowIndex]['data_text'] = implode("\n", $kept);
             }
         }

@@ -37,6 +37,7 @@ class CampaignSendMessageBuilder
         if (! is_array($setup)) {
             throw ValidationException::withMessages(['campaign' => 'The saved campaign has no send configuration.']);
         }
+        $setup = app(CampaignAutoFailoverService::class)->applyFailoverOverridesToSetup($run, $setup);
 
         $workspace = Workspace::query()->whereKey($run->workspace_id)->where('status', 'active')->firstOrFail();
         $user = User::query()->findOrFail($run->requested_by);

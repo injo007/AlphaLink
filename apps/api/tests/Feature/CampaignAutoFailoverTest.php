@@ -459,6 +459,123 @@ class CampaignAutoFailoverTest extends TestCase
         $this->assertSame([], (array) data_get($run->execution_options, 'failover_events'));
     }
 
+    public function test_positional_placeholder_line_is_removed_when_vmta_shares_main_domain(): void
+    {
+        $owner = User::factory()->create(['access_role' => User::ACCESS_ROLE_OWNER]);
+        $workspace = $this->workspaceFor($owner);
+        $server = ManagedServer::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'created_by' => $owner->getKey(),
+            'name' => 'Shared Domain Server',
+            'provider' => 'ovh',
+            'ip_address' => '198.51.100.20',
+            'ssh_port' => 22,
+            'ssh_username' => 'root',
+            'ssh_password' => 'fixture-password',
+            'idempotency_key' => (string) Str::uuid(),
+            'request_fingerprint' => hash('sha256', Str::random(10)),
+            'is_active' => true,
+            'is_installed' => true,
+            'status' => 'active',
+        ]);
+        $domain = SendingDomain::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'name' => 'shared-main.example.test',
+            'state' => 'verified',
+            'verification_token' => 'fixture-shared-token',
+            'created_by' => $owner->getKey(),
+            'status' => 'free',
+            'is_our' => false,
+            'is_active' => true,
+        ]);
+        $ip = ManagedServerIp::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'sending_domain_id' => $domain->getKey(),
+            'ip' => '198.51.100.21',
+            'type' => 'ipv4',
+            'dns' => 'shared-main.example.test',
+            'is_active' => true,
+        ]);
+        $vmta1 = PmtaVirtualMta::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'managed_server_ip_id' => $ip->getKey(),
+            'created_by' => $owner->getKey(),
+            'ip' => $ip->ip,
+            'domain' => 'shared-main.example.test',
+            'name' => 'v_1',
+            'duplicate_index' => 1,
+            'route' => false,
+            'is_active' => true,
+        ]);
+        $vmta2 = PmtaVirtualMta::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'managed_server_ip_id' => $ip->getKey(),
+            'created_by' => $owner->getKey(),
+            'ip' => $ip->ip,
+            'domain' => 'shared-main.example.test',
+            'name' => 'v_2',
+            'duplicate_index' => 2,
+            'route' => false,
+            'is_active' => true,
+        ]);
+        $mta1 = ManagedServerMta::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'managed_server_ip_id' => $ip->getKey(),
+            'ip' => $ip->ip,
+            'dns' => $ip->dns,
+            'ip_type' => 'ipv4',
+            'mta_type' => 'vmta',
+            'name' => 'v_1',
+            'pmta_virtual_mta_id' => $vmta1->getKey(),
+            'is_active' => true,
+            'user_id' => $owner->getKey(),
+        ]);
+        $mta2 = ManagedServerMta::query()->create([
+            'workspace_id' => $workspace->getKey(),
+            'managed_server_id' => $server->getKey(),
+            'managed_server_ip_id' => $ip->getKey(),
+            'ip' => $ip->ip,
+            'dns' => $ip->dns,
+            'ip_type' => 'ipv4',
+            'mta_type' => 'vmta',
+            'name' => 'v_2',
+            'pmta_virtual_mta_id' => $vmta2->getKey(),
+            'is_active' => true,
+            'user_id' => $owner->getKey(),
+        ]);
+
+        $campaign = $this->campaignFor($workspace, $owner, [
+            'route_option' => 'vmta',
+            'ip_type' => 'ipv4',
+            'server_ids' => [(string) $server->getKey()],
+            'ip_ids' => [(string) $mta1->getKey(), (string) $mta2->getKey()],
+            'placeholders' => [
+                ['data' => ['line1-bad.example.test', 'line2-good.example.test'], 'rotate_every' => 1],
+            ],
+        ]);
+        $run = $this->createSendRun($workspace, $campaign, $owner, [
+            'auto_failover_enabled' => true,
+            'failover_error_patterns' => '550',
+            'failover_threshold' => 1,
+            'failover_purge_spool' => false,
+            'disabled_domains' => [],
+            'domain_error_counts' => [],
+            'failover_events' => [],
+        ]);
+
+        $service = app(CampaignAutoFailoverService::class);
+        $service->recordAttemptError($run, 'v_1', '550 5.7.1 rejected', $server, 1, dispatchContinuation: false);
+        $run->refresh();
+
+        $effectiveSetup = $service->applyFailoverOverridesToSetup($run, $campaign->latestRevision->payload['send_setup']);
+        $this->assertSame([(string) $mta2->getKey()], array_map('strval', $effectiveSetup['ip_ids']));
+        $this->assertSame(['line2-good.example.test'], $effectiveSetup['placeholders'][0]['data']);
+    }
+
     private function workspaceFor(User $user): Workspace
     {
         $workspace = Workspace::query()->create([

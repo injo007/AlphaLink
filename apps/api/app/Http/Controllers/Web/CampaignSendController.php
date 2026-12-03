@@ -325,6 +325,7 @@ class CampaignSendController extends Controller
                 'error_count' => (int) ($errorCounts[$domain] ?? 0),
             ];
         }
+        usort($domainDetails, static fn (array $a, array $b): int => ($a['status'] === 'disabled' ? 0 : 1) <=> ($b['status'] === 'disabled' ? 0 : 1));
 
         $autoFailoverEnabled = $sendRun
             ? $failoverService->isEnabled($sendRun)

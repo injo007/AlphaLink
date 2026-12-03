@@ -340,13 +340,13 @@ class CampaignSendController extends Controller
 
         $recentAttempts = $sendRun
             ? CampaignDeliveryAttempt::query()
-                ->with('snapshotItem:id,email')
+                ->with(['snapshotItem:id,contact_id', 'snapshotItem.contact:id,email'])
                 ->where('send_run_id', $sendRun->getKey())
                 ->latest('created_at')
                 ->limit(25)
                 ->get(['id', 'snapshot_item_id', 'state', 'transport_code', 'error_code', 'started_at', 'finished_at', 'created_at'])
                 ->map(fn (CampaignDeliveryAttempt $attempt): array => [
-                    'email' => (string) ($attempt->snapshotItem?->email ?? '—'),
+                    'email' => (string) ($attempt->snapshotItem?->contact?->email ?? '—'),
                     'state' => (string) $attempt->state,
                     'transport' => (string) ($attempt->transport_code ?? ''),
                     'error' => (string) ($attempt->error_code ?? ''),

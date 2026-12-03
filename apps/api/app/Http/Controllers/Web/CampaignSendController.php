@@ -361,9 +361,15 @@ class CampaignSendController extends Controller
                 ? collect()
                 : Contact::query()->whereIn('id', $contactIds)->get(['id', 'email'])->keyBy('id');
 
+            $routeLabel = implode(', ', array_filter(array_column($domainDetails, 'domain')));
+            if ($routeLabel === '') {
+                $routeLabel = strtoupper((string) ($setup['route_option'] ?? 'PMTA'));
+            }
+
             $recentAttempts = $rawAttempts
                 ->map(fn ($attempt): array => [
                     'email' => (string) ($contactsById->get($attempt->contact_id)?->email ?? '—'),
+                    'ip_vmta' => $routeLabel,
                     'state' => (string) $attempt->state,
                     'transport' => (string) ($attempt->transport_code ?? ''),
                     'error' => (string) ($attempt->error_code ?? ''),

@@ -391,49 +391,62 @@
                                 </td>
                                 <td class="text-nowrap campaign-send-cell" data-campaign-column="send">
                                     @if ($canManageVisibleCampaigns)
-                                    @foreach (($register['pmta_panels'] ?? []) as $panel)
-                                        <a class="btn btn-link btn-sm campaign-send-icon-action" href="{{ $panel['url'] }}" target="_blank" rel="noopener noreferrer" title="Open PMTA Web Monitor on {{ $panel['name'] }}" aria-label="Open PMTA Web Monitor on {{ $panel['name'] }}"><i class="fas fa-server" aria-hidden="true"></i></a>
-                                    @endforeach
-                                    @if ($campaign->is_restricted)
-                                        <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="This campaign is restricted. Unrestrict it from Campaign Logs before starting a new send." aria-label="Campaign restricted; new sends are blocked"><i class="fas fa-ban text-warning" aria-hidden="true"></i></button>
-                                        <div><span class="badge badge-warning">RESTRICTED</span></div>
-                                    @elseif ($sendRun && in_array($sendRun->state, ['planned', 'running'], true))
-                                        <div class="campaign-send-controls">
-                                            <form method="POST" action="{{ route('console.campaigns.send-pause', [$workspace->id, $campaign->id, $sendRun->id]) }}" class="d-inline">
-                                                @csrf
-                                                <button type="submit" class="btn btn-warning btn-sm campaign-send-pause" title="Pause sending {{ $campaign->name }}" aria-label="Pause sending {{ $campaign->name }}"><i class="fas fa-pause mr-1" aria-hidden="true"></i>PAUSE</button>
-                                            </form>
-                                            <button type="button" class="btn btn-danger btn-sm campaign-send-danger" data-campaign-stop-open data-campaign-name="{{ $campaign->name }}" data-stop-url="{{ route('console.campaigns.send-stop', [$workspace->id, $campaign->id, $sendRun->id]) }}" aria-label="Stop sending {{ $campaign->name }}"><i class="fas fa-stop mr-1" aria-hidden="true"></i>STOP</button>
+                                        <div class="d-flex align-items-center justify-content-between flex-wrap mb-1" style="gap: 4px;">
+                                            <div>
+                                                @if ($campaign->is_restricted)
+                                                    <span class="badge badge-warning">RESTRICTED</span>
+                                                @elseif ($sendRun && in_array($sendRun->state, ['planned', 'running'], true))
+                                                    <span class="badge badge-primary">{{ $sendRun->state === 'planned' ? 'QUEUED' : 'SENDING' }}</span>
+                                                @elseif ($sendRun && $sendRun->state === 'paused')
+                                                    <span class="badge badge-warning">PAUSED</span>
+                                                @elseif ($sendRun && in_array($sendRun->state, ['completed', 'needs_review'], true))
+                                                    <span class="badge badge-secondary">REVISION SENT</span>
+                                                @elseif ($campaign->send_ready)
+                                                    <span class="badge badge-success">READY TO SEND</span>
+                                                @elseif ($campaign->status === 'preparing_snapshot')
+                                                    <span class="badge badge-primary">PREPARING</span>
+                                                @else
+                                                    <span class="badge badge-warning">SEND NOT READY</span>
+                                                @endif
+                                            </div>
+                                            <div class="d-flex align-items-center" style="gap: 4px;">
+                                                @foreach (($register['pmta_panels'] ?? []) as $panel)
+                                                    <a class="btn btn-link btn-sm campaign-send-icon-action" href="{{ $panel['url'] }}" target="_blank" rel="noopener noreferrer" title="Open PMTA Web Monitor on {{ $panel['name'] }}" aria-label="Open PMTA Web Monitor on {{ $panel['name'] }}"><i class="fas fa-server" aria-hidden="true"></i></a>
+                                                @endforeach
+                                                <a class="btn btn-link btn-sm campaign-send-icon-action" href="{{ route('console.campaigns.visitors', [$workspace->id, $campaign->id]) }}" title="Open campaign visitor logs" aria-label="Open visitor logs for {{ $campaign->name }}"><i class="fas fa-eye" aria-hidden="true"></i></a>
+                                            </div>
                                         </div>
-                                        <div><span class="badge badge-primary">{{ $sendRun->state === 'planned' ? 'QUEUED' : 'SENDING' }}</span></div>
-                                    @elseif ($sendRun && $sendRun->state === 'paused')
-                                        <div class="campaign-send-controls">
-                                            <form method="POST" action="{{ route('console.campaigns.send-resume', [$workspace->id, $campaign->id, $sendRun->id]) }}" class="d-inline">
+                                        @if ($campaign->is_restricted)
+                                            <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="This campaign is restricted. Unrestrict it from Campaign Logs before starting a new send." aria-label="Campaign restricted; new sends are blocked"><i class="fas fa-ban text-warning" aria-hidden="true"></i></button>
+                                        @elseif ($sendRun && in_array($sendRun->state, ['planned', 'running'], true))
+                                            <div class="campaign-send-controls">
+                                                <form method="POST" action="{{ route('console.campaigns.send-pause', [$workspace->id, $campaign->id, $sendRun->id]) }}" class="d-inline">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-warning btn-sm campaign-send-pause" title="Pause sending {{ $campaign->name }}" aria-label="Pause sending {{ $campaign->name }}"><i class="fas fa-pause mr-1" aria-hidden="true"></i>PAUSE</button>
+                                                </form>
+                                                <button type="button" class="btn btn-danger btn-sm campaign-send-danger" data-campaign-stop-open data-campaign-name="{{ $campaign->name }}" data-stop-url="{{ route('console.campaigns.send-stop', [$workspace->id, $campaign->id, $sendRun->id]) }}" aria-label="Stop sending {{ $campaign->name }}"><i class="fas fa-stop mr-1" aria-hidden="true"></i>STOP</button>
+                                            </div>
+                                        @elseif ($sendRun && $sendRun->state === 'paused')
+                                            <div class="campaign-send-controls">
+                                                <form method="POST" action="{{ route('console.campaigns.send-resume', [$workspace->id, $campaign->id, $sendRun->id]) }}" class="d-inline">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-success btn-sm campaign-send-resume" title="Resume sending {{ $campaign->name }}" aria-label="Resume sending {{ $campaign->name }}"><i class="fas fa-play mr-1" aria-hidden="true"></i>RESUME</button>
+                                                </form>
+                                                <button type="button" class="btn btn-danger btn-sm campaign-send-danger" data-campaign-stop-open data-campaign-name="{{ $campaign->name }}" data-stop-url="{{ route('console.campaigns.send-stop', [$workspace->id, $campaign->id, $sendRun->id]) }}" aria-label="Stop sending {{ $campaign->name }}"><i class="fas fa-stop mr-1" aria-hidden="true"></i>STOP</button>
+                                            </div>
+                                        @elseif ($sendRun && in_array($sendRun->state, ['completed', 'needs_review'], true))
+                                            <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="This revision already has a send record. Revise or clone the campaign before sending again." aria-label="Campaign revision already sent"><i class="fas fa-paper-plane text-muted" aria-hidden="true"></i></button>
+                                        @elseif ($campaign->send_ready)
+                                            <form method="POST" action="{{ route('console.campaigns.send', [$workspace->id, $campaign->id]) }}" class="d-inline" data-campaign-send-form>
                                                 @csrf
-                                                <button type="submit" class="btn btn-success btn-sm campaign-send-resume" title="Resume sending {{ $campaign->name }}" aria-label="Resume sending {{ $campaign->name }}"><i class="fas fa-play mr-1" aria-hidden="true"></i>RESUME</button>
+                                                <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                                                <button type="submit" class="btn btn-success btn-sm campaign-send-primary" title="Send the saved campaign through its selected PMTA routes" aria-label="Send {{ $campaign->name }}"><i class="fas fa-paper-plane mr-1" aria-hidden="true"></i>SEND</button>
                                             </form>
-                                            <button type="button" class="btn btn-danger btn-sm campaign-send-danger" data-campaign-stop-open data-campaign-name="{{ $campaign->name }}" data-stop-url="{{ route('console.campaigns.send-stop', [$workspace->id, $campaign->id, $sendRun->id]) }}" aria-label="Stop sending {{ $campaign->name }}"><i class="fas fa-stop mr-1" aria-hidden="true"></i>STOP</button>
-                                        </div>
-                                        <div><span class="badge badge-warning">PAUSED</span></div>
-                                    @elseif ($sendRun && in_array($sendRun->state, ['completed', 'needs_review'], true))
-                                        <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="This revision already has a send record. Revise or clone the campaign before sending again." aria-label="Campaign revision already sent"><i class="fas fa-paper-plane text-muted" aria-hidden="true"></i></button>
-                                        <div><span class="badge badge-secondary">REVISION SENT</span></div>
-                                    @elseif ($campaign->send_ready)
-                                        <form method="POST" action="{{ route('console.campaigns.send', [$workspace->id, $campaign->id]) }}" class="d-inline" data-campaign-send-form>
-                                            @csrf
-                                            <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
-                                            <button type="submit" class="btn btn-success btn-sm campaign-send-primary" title="Send the saved campaign through its selected PMTA routes" aria-label="Send {{ $campaign->name }}"><i class="fas fa-paper-plane mr-1" aria-hidden="true"></i>SEND</button>
-                                        </form>
-                                        <div><span class="badge badge-success">READY TO SEND</span></div>
-                                    @elseif ($campaign->status === 'preparing_snapshot')
-                                        <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="Suppression and recipient preparation are running." aria-label="Campaign preparation running"><i class="fas fa-spinner fa-spin text-primary" aria-hidden="true"></i></button>
-                                        <div><span class="badge badge-primary">PREPARING</span></div>
-                                    @else
-                                        <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="The campaign must have a completed recipient snapshot and valid saved server routes before sending." aria-label="Send not ready"><i class="fas fa-paper-plane text-muted" aria-hidden="true"></i></button>
-                                        <div><span class="badge badge-warning">SEND NOT READY</span></div>
-                                    @endif
-                                    <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="Campaign scheduling is not implemented in AlphaLink." aria-label="Schedule unavailable for {{ $campaign->name }}"><i class="fas fa-calendar-alt" aria-hidden="true"></i></button>
-                                    <a class="btn btn-link btn-sm campaign-send-icon-action" href="{{ route('console.campaigns.visitors', [$workspace->id, $campaign->id]) }}" title="Open campaign visitor logs" aria-label="Open visitor logs for {{ $campaign->name }}"><i class="fas fa-eye" aria-hidden="true"></i></a>
+                                        @elseif ($campaign->status === 'preparing_snapshot')
+                                            <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="Suppression and recipient preparation are running." aria-label="Campaign preparation running"><i class="fas fa-spinner fa-spin text-primary" aria-hidden="true"></i></button>
+                                        @else
+                                            <button type="button" class="btn btn-link btn-sm campaign-send-icon-action" disabled title="The campaign must have a completed recipient snapshot and valid saved server routes before sending." aria-label="Send not ready"><i class="fas fa-paper-plane text-muted" aria-hidden="true"></i></button>
+                                        @endif
                                     @else
                                         <span class="text-muted small">Read only</span>
                                     @endif
@@ -983,11 +996,15 @@
         .campaign-register-table-wrap { overflow: auto; border: 1px solid var(--co-border); border-radius: 13px; background: var(--co-surface); box-shadow: var(--co-shadow); scrollbar-color: var(--co-border-strong) transparent; scrollbar-width: thin; }
         .campaign-register-table-wrap:focus-visible { outline: 3px solid color-mix(in srgb, var(--co-purple) 38%, transparent); outline-offset: 3px; }
         .campaign-register-table { margin: 0; border-collapse: separate; border-spacing: 0; color: var(--co-ink); font-size: 10px; }
-        .campaign-register-table thead th { position: sticky; top: 0; z-index: 2; padding: 11px 9px; border-top: 0; border-bottom: 1px solid rgba(122, 60, 255, .28); color: #fff; background: linear-gradient(90deg, #5b28e0 0%, #7a3cff 100%); font-size: 9px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
-        .campaign-register-table thead th a, .campaign-register-table thead th button { color: #fff !important; }
-        .campaign-telemetry-dropdown { max-width: 100%; overflow: hidden; }
-        .campaign-telemetry-attempts-table { table-layout: fixed; width: 100%; }
-        .campaign-telemetry-attempts-table th, .campaign-telemetry-attempts-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+        .campaign-register-page .campaign-register-table thead th { position: sticky; top: 0; z-index: 2; padding: 11px 9px; border-top: 0; border-bottom: 1px solid rgba(122, 60, 255, .28); color: #fff !important; background: linear-gradient(90deg, #5b28e0 0%, #7a3cff 100%) !important; font-size: 9px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+        .campaign-register-page .campaign-register-table thead th a, .campaign-register-page .campaign-register-table thead th button { color: #fff !important; }
+        .campaign-register-page .campaign-telemetry-dropdown { max-width: 100%; overflow: hidden; background: var(--co-surface-muted, #f8f7fd) !important; color: var(--co-ink, #1e214d); border-color: var(--co-border, #e1def4) !important; }
+        .campaign-register-page .campaign-telemetry-card { background: var(--co-surface, #fff); border: 1px solid var(--co-border, #e1def4); border-radius: 13px; color: var(--co-ink, #1e214d); overflow: hidden; }
+        .campaign-register-page .campaign-telemetry-card-header { background: var(--co-surface-muted, #f8f7fd); border-bottom: 1px solid var(--co-border, #e1def4); color: var(--co-ink, #1e214d); }
+        .campaign-register-page .campaign-telemetry-attempts-table { table-layout: fixed; width: 100%; color: var(--co-ink, #1e214d); }
+        .campaign-register-page .campaign-telemetry-attempts-table thead th { background: var(--co-surface-muted, #f8f7fd); color: var(--co-muted, #64709b); border-bottom: 1px solid var(--co-border, #e1def4); font-size: 10px; font-weight: 800; text-transform: uppercase; }
+        .campaign-register-page .campaign-telemetry-attempts-table td { border-top: 1px solid color-mix(in srgb, var(--co-border, #e1def4) 70%, transparent); }
+        .campaign-register-page .campaign-telemetry-attempts-table th, .campaign-register-page .campaign-telemetry-attempts-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
         .campaign-register-table td { padding: 10px 9px; border-top: 1px solid color-mix(in srgb, var(--co-border) 76%, transparent); color: var(--co-ink); vertical-align: middle; }
         .campaign-register-table tbody tr:first-child td { border-top: 0; }
         .campaign-register-table tbody tr:hover td { background: color-mix(in srgb, var(--co-purple) 4%, var(--co-surface)); }
@@ -1002,7 +1019,7 @@
         .campaign-register-table [data-campaign-column="campaign"] a { color: var(--co-purple); font-size: 10px; font-weight: 800; }
         .campaign-register-table [data-campaign-column="campaign"] .small { display: block; max-width: 170px; margin-top: 3px; color: var(--co-muted) !important; font-size: 9px; line-height: 1.4; }
         .campaign-register-table [data-campaign-column="actions"] { min-width: 136px; }
-        .campaign-register-row-actions { display: grid; grid-template-columns: repeat(4, 30px); gap: 3px; justify-content: start; width: max-content; max-width: 100%; }
+        .campaign-register-row-actions { display: grid; grid-template-columns: repeat(5, 30px); gap: 3px; justify-content: start; width: max-content; max-width: 100%; }
         .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action { display: inline-flex; align-items: center; justify-content: center; width: 30px; min-width: 30px; height: 30px; min-height: 30px; margin: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--co-purple) 24%, var(--co-border)); border-radius: 8px; color: var(--co-purple); background: linear-gradient(145deg, color-mix(in srgb, var(--co-purple) 13%, var(--co-surface)), color-mix(in srgb, var(--co-blue) 9%, var(--co-surface))); box-shadow: 0 2px 6px color-mix(in srgb, var(--co-purple) 12%, transparent); cursor: pointer; text-decoration: none; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease, background .16s ease; }
         .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action i { color: currentColor; font-size: 13px; line-height: 1; }
         .campaign-register-page .campaign-register-row-actions .campaign-register-icon-action:hover:not(:disabled) { border-color: color-mix(in srgb, var(--co-purple) 54%, var(--co-border)); color: var(--co-purple-bright); background: linear-gradient(145deg, color-mix(in srgb, var(--co-purple) 22%, var(--co-surface)), color-mix(in srgb, var(--co-blue) 16%, var(--co-surface))); box-shadow: 0 4px 10px color-mix(in srgb, var(--co-purple) 20%, transparent); transform: translateY(-1px); }
@@ -1259,8 +1276,8 @@
             .campaign-isp-segment-pill,
             .campaign-isp-popover { transition: none; animation: none; }
         }
-        .campaign-register-page .campaign-send-cell > a.campaign-send-icon-action,
-        .campaign-register-page .campaign-send-cell > button.campaign-send-icon-action { display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center; margin: 0 3px 4px 0; padding: 0; border: 1px solid color-mix(in srgb, var(--co-purple) 26%, var(--co-border)); border-radius: 9px; color: var(--co-purple); background: linear-gradient(145deg, color-mix(in srgb, var(--co-purple) 12%, var(--co-surface)), color-mix(in srgb, var(--co-blue) 8%, var(--co-surface))); box-shadow: 0 2px 7px color-mix(in srgb, var(--co-purple) 10%, transparent); text-decoration: none; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease; }
+        .campaign-register-page .campaign-send-cell a.campaign-send-icon-action,
+        .campaign-register-page .campaign-send-cell button.campaign-send-icon-action { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; margin: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--co-purple) 26%, var(--co-border)); border-radius: 8px; color: var(--co-purple); background: linear-gradient(145deg, color-mix(in srgb, var(--co-purple) 12%, var(--co-surface)), color-mix(in srgb, var(--co-blue) 8%, var(--co-surface))); box-shadow: 0 2px 7px color-mix(in srgb, var(--co-purple) 10%, transparent); text-decoration: none; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease; }
         .campaign-register-page .campaign-send-cell .campaign-send-icon-action i { color: currentColor; font-size: 12px; }
         .campaign-register-page .campaign-send-cell .campaign-send-icon-action:hover:not(:disabled) { border-color: color-mix(in srgb, var(--co-purple) 55%, var(--co-border)); color: var(--co-purple-bright); background: linear-gradient(145deg, color-mix(in srgb, var(--co-purple) 19%, var(--co-surface)), color-mix(in srgb, var(--co-blue) 13%, var(--co-surface))); box-shadow: 0 4px 10px color-mix(in srgb, var(--co-purple) 19%, transparent); transform: translateY(-1px); }
         .campaign-register-page .campaign-send-cell .campaign-send-icon-action:focus-visible,
@@ -1302,7 +1319,7 @@
         .campaign-register-table [data-campaign-column="progress"] { width: 300px; min-width: 240px; max-width: 340px; white-space: normal; }
         .campaign-register-table th[data-campaign-column="send"],
         .campaign-register-table td[data-campaign-column="send"] { position: sticky; right: 0; z-index: 1; background: var(--co-surface); box-shadow: -8px 0 12px color-mix(in srgb, var(--co-ink) 6%, transparent); }
-        .campaign-register-table th[data-campaign-column="send"] { z-index: 3; background: var(--co-surface-muted); }
+        .campaign-register-page .campaign-register-table th[data-campaign-column="send"] { z-index: 3; background: #7a3cff !important; color: #fff !important; }
         .campaign-register-table tbody tr:hover td[data-campaign-column="send"] { background: color-mix(in srgb, var(--co-purple) 4%, var(--co-surface)); }
         .campaign-register-table .form-control { min-width: 94px; height: 30px; border: 1px solid var(--co-border); border-radius: 8px; color: var(--co-ink); background: var(--co-surface); font-size: 9px; }
         .campaign-register-table .badge { border-radius: 20px; font-size: 8px; font-weight: 750; letter-spacing: .025em; }
@@ -1802,23 +1819,25 @@
                 container.className = 'campaign-telemetry-view';
 
                 const banner = document.createElement('div');
-                banner.className = 'd-flex align-items-center justify-content-between mb-3 p-2 bg-white rounded shadow-sm border';
+                banner.className = 'd-flex align-items-center justify-content-between flex-wrap mb-3 p-2 campaign-telemetry-card';
+                banner.style.gap = '8px';
 
                 const bannerLeft = document.createElement('div');
                 bannerLeft.className = 'd-flex align-items-center flex-wrap';
+                bannerLeft.style.gap = '6px';
 
                 if (data.auto_failover_enabled) {
                     const patternChips = String(data.patterns || '')
                         .split(/[\r\n,;]+/)
                         .map(p => p.trim())
                         .filter(Boolean)
-                        .map(p => `<code class="badge badge-light border text-primary px-2 py-1 mr-1 mb-1">${escapeHtml(p)}</code>`)
+                        .map(p => `<code class="badge badge-primary px-2 py-1">${escapeHtml(p)}</code>`)
                         .join('');
                     bannerLeft.innerHTML = `
-                        <span class="badge badge-success px-2 py-1 mr-2 mb-1"><i class="fas fa-shield-alt mr-1"></i> CIRCUIT BREAKER: ENABLED</span>
-                        <span class="badge badge-info px-2 py-1 mr-2 mb-1">Threshold: ${data.threshold} errors</span>
-                        <span class="badge badge-secondary px-2 py-1 mr-2 mb-1">Spool Purge: ${data.purge_spool ? 'Active' : 'Off'}</span>
-                        <span class="small text-muted mr-1 mb-1">Queue Errors:</span>${patternChips || '<span class="small text-muted mb-1">None</span>'}
+                        <span class="badge badge-success px-2 py-1"><i class="fas fa-shield-alt mr-1"></i> CIRCUIT BREAKER: ENABLED</span>
+                        <span class="badge badge-info px-2 py-1">Threshold: ${data.threshold} errors</span>
+                        <span class="badge badge-secondary px-2 py-1">Spool Purge: ${data.purge_spool ? 'Active' : 'Off'}</span>
+                        <span class="small text-muted">Queue Errors:</span>${patternChips || '<span class="small text-muted">None</span>'}
                     `;
                 } else {
                     bannerLeft.innerHTML = `
@@ -1892,10 +1911,10 @@
                 const colDomains = document.createElement('div');
                 colDomains.className = 'col-md-5 mb-2';
                 const domainCard = document.createElement('div');
-                domainCard.className = 'card h-100 shadow-sm border';
+                domainCard.className = 'h-100 campaign-telemetry-card';
                 domainCard.innerHTML = `
-                    <div class="card-header bg-white font-weight-bold py-2 border-bottom">
-                        <i class="fas fa-network-wired text-primary mr-1"></i> Assigned Domains & Rotation Status
+                    <div class="px-3 py-2 font-weight-bold campaign-telemetry-card-header">
+                        <i class="fas fa-network-wired text-primary mr-1"></i> Assigned Domains &amp; Rotation Status
                     </div>
                 `;
                 const domainBody = document.createElement('div');
@@ -1975,9 +1994,9 @@
                 const colEvents = document.createElement('div');
                 colEvents.className = 'col-md-7 mb-2';
                 const eventCard = document.createElement('div');
-                eventCard.className = 'card h-100 shadow-sm border';
+                eventCard.className = 'h-100 campaign-telemetry-card';
                 eventCard.innerHTML = `
-                    <div class="card-header bg-white font-weight-bold py-2 border-bottom d-flex align-items-center justify-content-between">
+                    <div class="px-3 py-2 font-weight-bold campaign-telemetry-card-header d-flex align-items-center justify-content-between">
                         <div><i class="fas fa-history text-info mr-1"></i> Automated Failover Process Log</div>
                         <small class="text-muted">Real-time circuit breaker audit</small>
                     </div>
@@ -2021,15 +2040,15 @@
                 container.append(row);
 
                 const attemptsCard = document.createElement('div');
-                attemptsCard.className = 'card shadow-sm border mt-2';
+                attemptsCard.className = 'campaign-telemetry-card mt-2';
                 attemptsCard.innerHTML = `
-                    <div class="card-header bg-white font-weight-bold py-2 border-bottom d-flex align-items-center justify-content-between">
+                    <div class="px-3 py-2 font-weight-bold campaign-telemetry-card-header d-flex align-items-center justify-content-between">
                         <div><i class="fas fa-stream text-primary mr-1"></i> Live Email &amp; Error Stream</div>
                         <small class="text-muted">Latest 25 delivery attempts</small>
                     </div>
                 `;
                 const attemptsBody = document.createElement('div');
-                attemptsBody.className = 'card-body p-0';
+                attemptsBody.className = 'p-0';
                 const attempts = data.recent_attempts || [];
                 if (attempts.length === 0) {
                     attemptsBody.innerHTML = `<div class="p-3 text-center text-muted small">No delivery attempts recorded for the latest run yet.</div>`;
@@ -2040,13 +2059,14 @@
                     const tbl = document.createElement('table');
                     tbl.className = 'table table-sm table-hover mb-0 font-size-sm campaign-telemetry-attempts-table';
                     tbl.innerHTML = `
-                        <thead class="bg-light">
+                        <thead>
                             <tr>
-                                <th style="width: 30%;">Email</th>
-                                <th style="width: 13%;">Status</th>
-                                <th style="width: 12%;">Transport</th>
-                                <th style="width: 35%;">Error / Response</th>
-                                <th class="text-right" style="width: 10%;">Time</th>
+                                <th style="width: 24%;">Email</th>
+                                <th style="width: 16%;">IP / VMTA</th>
+                                <th style="width: 11%;">Status</th>
+                                <th style="width: 10%;">Transport</th>
+                                <th style="width: 30%;">Error / Response</th>
+                                <th class="text-right" style="width: 9%;">Time</th>
                             </tr>
                         </thead>
                         <tbody></tbody>
@@ -2057,9 +2077,11 @@
                         const badgeClass = st === 'accepted' ? 'badge-success' : (st === 'rejected' || st === 'failed' ? 'badge-danger' : (st === 'suppressed' ? 'badge-warning' : 'badge-secondary'));
                         const tr = document.createElement('tr');
                         const emailText = String(att.email || '—');
+                        const ipVmtaText = String(att.ip_vmta || '—');
                         const errText = String(att.error || 'OK');
                         tr.innerHTML = `
                             <td class="font-mono small" title="${escapeHtml(emailText)}">${escapeHtml(emailText)}</td>
+                            <td class="font-mono small text-primary" title="${escapeHtml(ipVmtaText)}">${escapeHtml(ipVmtaText)}</td>
                             <td><span class="badge ${badgeClass}">${escapeHtml(st.toUpperCase() || 'UNKNOWN')}</span></td>
                             <td class="small text-muted">${escapeHtml(att.transport || '—')}</td>
                             <td class="small font-mono ${att.error ? 'text-danger' : 'text-muted'}" title="${escapeHtml(errText)}">${escapeHtml(errText)}</td>

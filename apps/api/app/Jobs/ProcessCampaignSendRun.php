@@ -244,6 +244,13 @@ class ProcessCampaignSendRun implements ShouldQueue
                     }
                 }
 
+                $attemptVmtaTag = $this->formatAttemptVmtaTag($message);
+                if ($attemptVmtaTag !== '') {
+                    $baseCode = $transportCode !== null && $transportCode !== '' ? $transportCode : strtoupper($outcome);
+                    $maxTagLen = max(1, 48 - strlen($baseCode) - 1);
+                    $transportCode = $baseCode.':'.substr($attemptVmtaTag, 0, $maxTagLen);
+                }
+
                 $attemptLifecycle->recordOutcome(
                     (string) $run->getKey(),
                     (string) $attempt->getKey(),
@@ -593,5 +600,33 @@ class ProcessCampaignSendRun implements ShouldQueue
                 }
             }
         }
+    }
+
+    private function formatAttemptVmtaTag(array $message): string
+    {
+        $route = is_array($message['route'] ?? null) ? $message['route'] : [];
+        $candidates = [
+            $route['username'] ?? null,
+            $route['name'] ?? null,
+            $route['pmta_name'] ?? null,
+            $message['domain'] ?? null,
+            $route['ip'] ?? null,
+        ];
+
+        foreach ($candidates as $candidate) {
+            $value = trim((string) ($candidate ?? ''));
+            if ($value === '') {
+                continue;
+            }
+            if (preg_match('/(?:^|-)([A-Za-z]+_[A-Za-z0-9_]+)$/', $value, $matches) === 1) {
+                $value = $matches[1];
+            }
+            $sanitized = preg_replace('/[^A-Za-z0-9._-]/', '', $value) ?? '';
+            if ($sanitized !== '') {
+                return $sanitized;
+            }
+        }
+
+        return '';
     }
 }

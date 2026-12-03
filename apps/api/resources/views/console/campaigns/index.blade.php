@@ -1919,6 +1919,8 @@
                 `;
                 const domainBody = document.createElement('div');
                 domainBody.className = 'card-body p-0';
+                domainBody.style.maxHeight = '240px';
+                domainBody.style.overflowY = 'auto';
 
                 const domainList = data.domains || [];
                 if (domainList.length === 0) {
@@ -2081,7 +2083,7 @@
                         const errText = String(att.error || 'OK');
                         tr.innerHTML = `
                             <td class="font-mono small" title="${escapeHtml(emailText)}">${escapeHtml(emailText)}</td>
-                            <td class="font-mono small text-primary" title="${escapeHtml(ipVmtaText)}">${escapeHtml(ipVmtaText)}</td>
+                            <td class="font-mono small" title="${escapeHtml(ipVmtaText)}"><span class="badge badge-info">${escapeHtml(ipVmtaText)}</span></td>
                             <td><span class="badge ${badgeClass}">${escapeHtml(st.toUpperCase() || 'UNKNOWN')}</span></td>
                             <td class="small text-muted">${escapeHtml(att.transport || '—')}</td>
                             <td class="small font-mono ${att.error ? 'text-danger' : 'text-muted'}" title="${escapeHtml(errText)}">${escapeHtml(errText)}</td>

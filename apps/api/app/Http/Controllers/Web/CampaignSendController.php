@@ -361,20 +361,35 @@ class CampaignSendController extends Controller
                 ? collect()
                 : Contact::query()->whereIn('id', $contactIds)->get(['id', 'email'])->keyBy('id');
 
-            $routeLabel = implode(', ', array_filter(array_column($domainDetails, 'domain')));
-            if ($routeLabel === '') {
-                $routeLabel = strtoupper((string) ($setup['route_option'] ?? 'PMTA'));
+            $fallbackRouteLabel = count($domainDetails) === 1
+                ? (string) ($domainDetails[0]['domain'] ?? '')
+                : strtoupper((string) ($setup['route_option'] ?? 'PMTA')).' (rotation)';
+            if ($fallbackRouteLabel === '') {
+                $fallbackRouteLabel = strtoupper((string) ($setup['route_option'] ?? 'PMTA'));
             }
 
             $recentAttempts = $rawAttempts
-                ->map(fn ($attempt): array => [
-                    'email' => (string) ($contactsById->get($attempt->contact_id)?->email ?? '—'),
-                    'ip_vmta' => $routeLabel,
-                    'state' => (string) $attempt->state,
-                    'transport' => (string) ($attempt->transport_code ?? ''),
-                    'error' => (string) ($attempt->error_code ?? ''),
-                    'time' => ($attempt->finished_at ?? $attempt->started_at ?? $attempt->created_at)?->format('H:i:s') ?? '',
-                ])
+                ->map(function ($attempt) use ($contactsById, $fallbackRouteLabel): array {
+                    $rawTransport = (string) ($attempt->transport_code ?? '');
+                    $transportLabel = $rawTransport;
+                    $ipVmtaLabel = $fallbackRouteLabel;
+                    if (str_contains($rawTransport, ':')) {
+                        [$codePart, $vmtaPart] = explode(':', $rawTransport, 2);
+                        $transportLabel = $codePart;
+                        if (trim($vmtaPart) !== '') {
+                            $ipVmtaLabel = trim($vmtaPart);
+                        }
+                    }
+
+                    return [
+                        'email' => (string) ($contactsById->get($attempt->contact_id)?->email ?? '—'),
+                        'ip_vmta' => $ipVmtaLabel,
+                        'state' => (string) $attempt->state,
+                        'transport' => $transportLabel,
+                        'error' => (string) ($attempt->error_code ?? ''),
+                        'time' => ($attempt->finished_at ?? $attempt->started_at ?? $attempt->created_at)?->format('H:i:s') ?? '',
+                    ];
+                })
                 ->values()
                 ->all();
         }

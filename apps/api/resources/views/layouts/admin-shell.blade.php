@@ -744,6 +744,11 @@
                         <a class="btn btn-sm btn-dual command-os-header-control command-os-header-shortcut" href="{{ $globalTestsUrl }}" title="Global test" aria-label="Global test">
                             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3h6M10 3v7l-5.2 8.3A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.7-2.7L14 10V3" /><path d="M8 15h8" /></svg>
                         </a>
+                        @if (! empty($appErrorsUrl))
+                            <a class="btn btn-sm btn-dual command-os-header-control command-os-header-shortcut" href="{{ $appErrorsUrl }}" title="App Errors" aria-label="App Errors">
+                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><path d="M12 9v4M12 17h.01" /></svg>
+                            </a>
+                        @endif
                     @endif
                 </div>
                 @if ($commandOsShell && $workspace && auth()->user()?->hasFullAccess())

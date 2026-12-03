@@ -340,13 +340,23 @@ class CampaignSendController extends Controller
 
         $recentAttempts = $sendRun
             ? CampaignDeliveryAttempt::query()
-                ->with(['snapshotItem:id,contact_id', 'snapshotItem.contact:id,email'])
-                ->where('send_run_id', $sendRun->getKey())
-                ->latest('created_at')
+                ->leftJoin('campaign_recipient_snapshot_items as si', 'si.id', '=', 'campaign_delivery_attempts.snapshot_item_id')
+                ->leftJoin('contacts as c', 'c.id', '=', 'si.contact_id')
+                ->where('campaign_delivery_attempts.send_run_id', $sendRun->getKey())
+                ->orderByDesc('campaign_delivery_attempts.created_at')
                 ->limit(25)
-                ->get(['id', 'snapshot_item_id', 'state', 'transport_code', 'error_code', 'started_at', 'finished_at', 'created_at'])
-                ->map(fn (CampaignDeliveryAttempt $attempt): array => [
-                    'email' => (string) ($attempt->snapshotItem?->contact?->email ?? '—'),
+                ->get([
+                    'campaign_delivery_attempts.id',
+                    'campaign_delivery_attempts.state',
+                    'campaign_delivery_attempts.transport_code',
+                    'campaign_delivery_attempts.error_code',
+                    'campaign_delivery_attempts.started_at',
+                    'campaign_delivery_attempts.finished_at',
+                    'campaign_delivery_attempts.created_at',
+                    'c.email as recipient_email',
+                ])
+                ->map(fn ($attempt): array => [
+                    'email' => (string) ($attempt->recipient_email ?? '—'),
                     'state' => (string) $attempt->state,
                     'transport' => (string) ($attempt->transport_code ?? ''),
                     'error' => (string) ($attempt->error_code ?? ''),

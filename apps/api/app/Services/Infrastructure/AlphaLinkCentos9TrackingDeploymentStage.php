@@ -95,7 +95,7 @@ APACHE;
     RewriteEngine On
     RewriteRule ^/healthz$ /index.php [END,QSA]
     RewriteRule ^/([A-Za-z0-9]{10}[roubROUB][A-Za-z0-9_-]{1,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=$1 [END,QSA,B]
-    RewriteRule ^/[A-Za-z0-9]{1,54}([A-Za-z0-9]{10}[roubROUB][A-Za-z0-9_-]{1,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=$1 [END,QSA,B]
+    RewriteRule ^/[A-Za-z0-9]{1,54}?([A-Za-z0-9]{10}[roubROUB]MD[A-Za-z0-9_-]{20,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=$1 [END,QSA,B]
     RewriteRule ^/[A-Za-z0-9]{1,9}([roubROUB][A-Za-z0-9_-]{1,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=ALPHALINK0$1 [END,QSA,B]
     DocumentRoot "/var/mini/public"
     <Directory /var/mini/public>

@@ -39,7 +39,7 @@ class AlphaLinkCentos9HttpsDeploymentStageTest extends TestCase
         $this->assertStringContainsString('ALPHALINK_TRACKING_ROUTES', $commands->commands[5]);
         $this->assertStringContainsString('RewriteRule ^/healthz$ /index.php [END,QSA]', $commands->commands[5]);
         $this->assertStringContainsString('RewriteRule ^/([A-Za-z0-9]{10}[roubROUB][A-Za-z0-9_-]{1,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=$1 [END,QSA,B]', $commands->commands[5]);
-        $this->assertStringContainsString('RewriteRule ^/[A-Za-z0-9]{1,54}([A-Za-z0-9]{10}[roubROUB][A-Za-z0-9_-]{1,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=$1 [END,QSA,B]', $commands->commands[5]);
+        $this->assertStringContainsString('RewriteRule ^/[A-Za-z0-9]{1,54}?([A-Za-z0-9]{10}[roubROUB]MD[A-Za-z0-9_-]{20,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=$1 [END,QSA,B]', $commands->commands[5]);
         $this->assertStringContainsString('sender.example.test-le-ssl.conf', $commands->commands[5]);
     }
 

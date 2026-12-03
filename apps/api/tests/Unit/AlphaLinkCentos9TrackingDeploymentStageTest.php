@@ -52,8 +52,8 @@ class AlphaLinkCentos9TrackingDeploymentStageTest extends TestCase
         $this->assertStringContainsString('RewriteRule ^/healthz$ /index.php [END,QSA]', $files->uploads['/etc/httpd/conf.d/mail_example_test.conf']);
         $rewriteRule = 'RewriteRule ^/([A-Za-z0-9]{10}[roubROUB][A-Za-z0-9_-]{1,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=$1 [END,QSA,B]';
         $this->assertStringContainsString($rewriteRule, $files->uploads['/etc/httpd/conf.d/mail_example_test.conf']);
-        $this->assertStringContainsString('RewriteRule ^/[A-Za-z0-9]{1,54}([A-Za-z0-9]{10}[roubROUB][A-Za-z0-9_-]{1,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=$1 [END,QSA,B]', $files->uploads['/etc/httpd/conf.d/mail_example_test.conf']);
-        $this->assertMatchesRegularExpression('#^/[A-Za-z0-9]{1,54}([A-Za-z0-9]{10}[roubROUB][A-Za-z0-9_-]{1,4096}(?:/[A-Za-z0-9_-]+)*)$#', '/MP5C2S07WWXP9QHYVY2XCH4B2DV0G6rMDFhMjM5MDhh');
+        $this->assertStringContainsString('RewriteRule ^/[A-Za-z0-9]{1,54}?([A-Za-z0-9]{10}[roubROUB]MD[A-Za-z0-9_-]{20,4096}(?:/[A-Za-z0-9_-]+)*)$ /index.php?__alphalink_long_uri=$1 [END,QSA,B]', $files->uploads['/etc/httpd/conf.d/mail_example_test.conf']);
+        $this->assertMatchesRegularExpression('#^/[A-Za-z0-9]{1,54}?([A-Za-z0-9]{10}[roubROUB]MD[A-Za-z0-9_-]{20,4096}(?:/[A-Za-z0-9_-]+)*)$#', '/G87EJ1HHSC9OQIMPYJWUCDIJ34K4F0rMDFhMjNjYjJkM2QyNzBkZDlkNDE3NDZiNWU0Yjc4MTY');
         $this->assertStringNotContainsString('RewriteRule ^/(.*)$ /index.php', $files->uploads['/etc/httpd/conf.d/mail_example_test.conf']);
         $this->assertStringContainsString('DocumentRoot "/var/mini/public"', $files->uploads['/etc/httpd/conf.d/mail_example_test.conf']);
         $this->assertStringContainsString('AllowOverride None', $files->uploads['/etc/httpd/conf.d/mail_example_test.conf']);

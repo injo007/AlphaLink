@@ -86,6 +86,7 @@ class CampaignAutoFailoverService
         string $domain,
         string $errorText,
         ?ManagedServer $server = null,
+        int $increment = 1,
     ): array {
         if (! $this->isEnabled($run)) {
             return ['triggered' => false, 'domain' => $domain, 'action' => null, 'message' => 'Auto-failover disabled'];
@@ -103,7 +104,7 @@ class CampaignAutoFailoverService
 
         $threshold = max(1, (int) data_get($run->execution_options, 'failover_threshold', 5));
         $errorCounts = $this->getDomainErrorCounts($run);
-        $errorCounts[$domain] = ($errorCounts[$domain] ?? 0) + 1;
+        $errorCounts[$domain] = ($errorCounts[$domain] ?? 0) + max(1, $increment);
 
         $options = $run->execution_options ?? [];
         $options['domain_error_counts'] = $errorCounts;
@@ -323,22 +324,40 @@ class CampaignAutoFailoverService
                 }
 
                 // Parse XML queues
+                $configuredDomains = $this->extractConfiguredDomains($run);
                 $queues = $xml->xpath('//queue') ?: [];
                 foreach ($queues as $qNode) {
-                    $qDomain = strtolower(trim((string) ($qNode->name ?? $qNode->domain ?? '')));
-                    $qError = trim((string) ($qNode->lastError ?? $qNode->error ?? ''));
-                    $qCount = (int) ($qNode->rcpt ?? $qNode->count ?? 0);
+                    $qVmta = strtolower(trim((string) ($qNode->vmta ?? $qNode['vmta'] ?? '')));
+                    $qRecipientDomain = strtolower(trim((string) ($qNode->name ?? $qNode->domain ?? $qNode['name'] ?? $qNode['domain'] ?? '')));
+                    $qError = trim((string) ($qNode->lastError ?? $qNode['lastError'] ?? $qNode->error ?? $qNode['error'] ?? ''));
+                    $qCount = max(1, (int) ($qNode->rcpt ?? $qNode['rcpt'] ?? $qNode->count ?? $qNode['count'] ?? 1));
 
                     if ($qError !== '' && $this->matchesErrorPattern($run, $qError)) {
+                        $targetDomain = '';
+                        if ($qVmta !== '') {
+                            foreach ($configuredDomains as $cfgDomain) {
+                                if ($qVmta === $cfgDomain || str_contains($qVmta, $cfgDomain) || str_contains($cfgDomain, $qVmta)) {
+                                    $targetDomain = $cfgDomain;
+                                    break;
+                                }
+                            }
+                        }
+                        if ($targetDomain === '' && count($configuredDomains) === 1) {
+                            $targetDomain = $configuredDomains[0];
+                        }
+                        if ($targetDomain === '') {
+                            $targetDomain = $qVmta !== '' ? $qVmta : $qRecipientDomain;
+                        }
+
                         $detected[] = [
-                            'domain' => $qDomain,
-                            'queue' => (string) ($qNode->vmta ?? $qDomain),
+                            'domain' => $targetDomain,
+                            'queue' => $qVmta !== '' ? $qVmta : $qRecipientDomain,
                             'error' => $qError,
                             'count' => $qCount,
                         ];
 
-                        // Evaluate threshold
-                        $this->recordAttemptError($run, $qDomain, $qError, $server);
+                        // Evaluate threshold using the actual queue error count
+                        $this->recordAttemptError($run, $targetDomain, $qError, $server, $qCount);
                     }
                 }
             } catch (Throwable $e) {

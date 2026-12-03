@@ -983,7 +983,11 @@
         .campaign-register-table-wrap { overflow: auto; border: 1px solid var(--co-border); border-radius: 13px; background: var(--co-surface); box-shadow: var(--co-shadow); scrollbar-color: var(--co-border-strong) transparent; scrollbar-width: thin; }
         .campaign-register-table-wrap:focus-visible { outline: 3px solid color-mix(in srgb, var(--co-purple) 38%, transparent); outline-offset: 3px; }
         .campaign-register-table { margin: 0; border-collapse: separate; border-spacing: 0; color: var(--co-ink); font-size: 10px; }
-        .campaign-register-table th { position: sticky; top: 0; z-index: 2; padding: 11px 9px; border-top: 0; border-bottom: 1px solid var(--co-border); color: var(--co-muted); background: var(--co-surface-muted); font-size: 8px; font-weight: 800; letter-spacing: .07em; white-space: nowrap; }
+        .campaign-register-table thead th { position: sticky; top: 0; z-index: 2; padding: 11px 9px; border-top: 0; border-bottom: 1px solid rgba(122, 60, 255, .28); color: #fff; background: linear-gradient(90deg, #5b28e0 0%, #7a3cff 100%); font-size: 9px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+        .campaign-register-table thead th a, .campaign-register-table thead th button { color: #fff !important; }
+        .campaign-telemetry-dropdown { max-width: 100%; overflow: hidden; }
+        .campaign-telemetry-attempts-table { table-layout: fixed; width: 100%; }
+        .campaign-telemetry-attempts-table th, .campaign-telemetry-attempts-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
         .campaign-register-table td { padding: 10px 9px; border-top: 1px solid color-mix(in srgb, var(--co-border) 76%, transparent); color: var(--co-ink); vertical-align: middle; }
         .campaign-register-table tbody tr:first-child td { border-top: 0; }
         .campaign-register-table tbody tr:hover td { background: color-mix(in srgb, var(--co-purple) 4%, var(--co-surface)); }
@@ -2034,15 +2038,15 @@
                     wrap.className = 'table-responsive';
                     wrap.style.maxHeight = '260px';
                     const tbl = document.createElement('table');
-                    tbl.className = 'table table-sm table-hover mb-0 font-size-sm';
+                    tbl.className = 'table table-sm table-hover mb-0 font-size-sm campaign-telemetry-attempts-table';
                     tbl.innerHTML = `
                         <thead class="bg-light">
                             <tr>
-                                <th>Email</th>
-                                <th>Status</th>
-                                <th>Transport</th>
-                                <th>Error / Response</th>
-                                <th class="text-right">Time</th>
+                                <th style="width: 30%;">Email</th>
+                                <th style="width: 13%;">Status</th>
+                                <th style="width: 12%;">Transport</th>
+                                <th style="width: 35%;">Error / Response</th>
+                                <th class="text-right" style="width: 10%;">Time</th>
                             </tr>
                         </thead>
                         <tbody></tbody>
@@ -2052,11 +2056,13 @@
                         const st = String(att.state || '').toLowerCase();
                         const badgeClass = st === 'accepted' ? 'badge-success' : (st === 'rejected' || st === 'failed' ? 'badge-danger' : (st === 'suppressed' ? 'badge-warning' : 'badge-secondary'));
                         const tr = document.createElement('tr');
+                        const emailText = String(att.email || '—');
+                        const errText = String(att.error || 'OK');
                         tr.innerHTML = `
-                            <td class="font-mono small">${escapeHtml(att.email || '—')}</td>
+                            <td class="font-mono small" title="${escapeHtml(emailText)}">${escapeHtml(emailText)}</td>
                             <td><span class="badge ${badgeClass}">${escapeHtml(st.toUpperCase() || 'UNKNOWN')}</span></td>
                             <td class="small text-muted">${escapeHtml(att.transport || '—')}</td>
-                            <td class="small font-mono ${att.error ? 'text-danger' : 'text-muted'}">${escapeHtml(att.error || 'OK')}</td>
+                            <td class="small font-mono ${att.error ? 'text-danger' : 'text-muted'}" title="${escapeHtml(errText)}">${escapeHtml(errText)}</td>
                             <td class="small text-muted text-right">${escapeHtml(att.time || '—')}</td>
                         `;
                         atBody.append(tr);

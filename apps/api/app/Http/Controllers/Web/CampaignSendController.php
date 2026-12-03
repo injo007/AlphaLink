@@ -7,6 +7,7 @@ use App\Jobs\ProcessCampaignSendRun;
 use App\Models\AuditEvent;
 use App\Models\Campaign;
 use App\Models\CampaignDeliveryAttempt;
+use App\Models\Contact;
 use App\Models\CampaignRecipientSnapshot;
 use App\Models\CampaignSendRun;
 use App\Services\Authorization\WorkspaceAccess;
@@ -338,10 +339,10 @@ class CampaignSendController extends Controller
             ? (int) $sendRun->accepted_count + (int) $sendRun->rejected_count + (int) $sendRun->suppressed_count + (int) $sendRun->uncertain_count
             : 0;
 
-        $recentAttempts = $sendRun
-            ? CampaignDeliveryAttempt::query()
+        $recentAttempts = [];
+        if ($sendRun) {
+            $rawAttempts = CampaignDeliveryAttempt::query()
                 ->leftJoin('campaign_recipient_snapshot_items as si', 'si.id', '=', 'campaign_delivery_attempts.snapshot_item_id')
-                ->leftJoin('contacts as c', 'c.id', '=', 'si.contact_id')
                 ->where('campaign_delivery_attempts.send_run_id', $sendRun->getKey())
                 ->orderByDesc('campaign_delivery_attempts.created_at')
                 ->limit(25)
@@ -353,18 +354,24 @@ class CampaignSendController extends Controller
                     'campaign_delivery_attempts.started_at',
                     'campaign_delivery_attempts.finished_at',
                     'campaign_delivery_attempts.created_at',
-                    'c.email as recipient_email',
-                ])
+                    'si.contact_id',
+                ]);
+            $contactIds = $rawAttempts->pluck('contact_id')->filter()->unique()->values()->all();
+            $contactsById = $contactIds === []
+                ? collect()
+                : Contact::query()->whereIn('id', $contactIds)->get(['id', 'email'])->keyBy('id');
+
+            $recentAttempts = $rawAttempts
                 ->map(fn ($attempt): array => [
-                    'email' => (string) ($attempt->recipient_email ?? '—'),
+                    'email' => (string) ($contactsById->get($attempt->contact_id)?->email ?? '—'),
                     'state' => (string) $attempt->state,
                     'transport' => (string) ($attempt->transport_code ?? ''),
                     'error' => (string) ($attempt->error_code ?? ''),
                     'time' => ($attempt->finished_at ?? $attempt->started_at ?? $attempt->created_at)?->format('H:i:s') ?? '',
                 ])
                 ->values()
-                ->all()
-            : [];
+                ->all();
+        }
 
         return response()->json([
             'campaign_id' => $campaign->getKey(),

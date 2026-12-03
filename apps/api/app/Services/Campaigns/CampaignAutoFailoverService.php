@@ -5,6 +5,7 @@ namespace App\Services\Campaigns;
 use App\Jobs\ProcessCampaignSendRun;
 use App\Models\CampaignSendRun;
 use App\Models\ManagedServer;
+use App\Models\ManagedServerMta;
 use App\Models\Workspace;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -324,7 +325,6 @@ class CampaignAutoFailoverService
                 }
 
                 // Parse XML queues
-                $configuredDomains = $this->extractConfiguredDomains($run);
                 $queues = $xml->xpath('//queue') ?: [];
                 foreach ($queues as $qNode) {
                     $qVmta = strtolower(trim((string) ($qNode->vmta ?? $qNode['vmta'] ?? '')));
@@ -333,31 +333,39 @@ class CampaignAutoFailoverService
                     $qCount = max(1, (int) ($qNode->rcpt ?? $qNode['rcpt'] ?? $qNode->count ?? $qNode['count'] ?? 1));
 
                     if ($qError !== '' && $this->matchesErrorPattern($run, $qError)) {
-                        $targetDomain = '';
-                        if ($qVmta !== '') {
-                            foreach ($configuredDomains as $cfgDomain) {
-                                if ($qVmta === $cfgDomain || str_contains($qVmta, $cfgDomain) || str_contains($cfgDomain, $qVmta)) {
-                                    $targetDomain = $cfgDomain;
-                                    break;
-                                }
-                            }
-                        }
-                        if ($targetDomain === '' && count($configuredDomains) === 1) {
-                            $targetDomain = $configuredDomains[0];
-                        }
-                        if ($targetDomain === '') {
-                            $targetDomain = $qVmta !== '' ? $qVmta : $qRecipientDomain;
-                        }
-
+                        $targetKey = $qVmta !== '' ? $qVmta : $qRecipientDomain;
                         $detected[] = [
-                            'domain' => $targetDomain,
+                            'domain' => $targetKey,
                             'queue' => $qVmta !== '' ? $qVmta : $qRecipientDomain,
                             'error' => $qError,
                             'count' => $qCount,
                         ];
+                        $this->recordAttemptError($run, $targetKey, $qError, $server, $qCount);
+                    }
+                }
 
-                        // Evaluate threshold using the actual queue error count
-                        $this->recordAttemptError($run, $targetDomain, $qError, $server, $qCount);
+                // Also inspect PMTA Last Errors (/status?format=xml) for immediate 5xx bounces (e.g. 550 5.7.25)
+                $statusResp = Http::connectTimeout(2)
+                    ->timeout(4)
+                    ->withOptions(['allow_redirects' => false, 'proxy' => $proxy['url']])
+                    ->get($endpoint.'/status', ['format' => 'xml']);
+                if ($statusResp->successful()) {
+                    $statusXml = @simplexml_load_string($statusResp->body(), '\\SimpleXMLElement', LIBXML_NONET | LIBXML_NOBLANKS);
+                    if ($statusXml) {
+                        $errorNodes = $statusXml->xpath('//lastErrors//error | //error') ?: [];
+                        foreach ($errorNodes as $errNode) {
+                            $errVmta = strtolower(trim((string) ($errNode->vmta ?? $errNode['vmta'] ?? '')));
+                            $errText = trim((string) ($errNode->text ?? $errNode->message ?? $errNode->error ?? (string) $errNode));
+                            if ($errVmta !== '' && $errText !== '' && $this->matchesErrorPattern($run, $errText)) {
+                                $detected[] = [
+                                    'domain' => $errVmta,
+                                    'queue' => $errVmta,
+                                    'error' => $errText,
+                                    'count' => 1,
+                                ];
+                                $this->recordAttemptError($run, $errVmta, $errText, $server, 1);
+                            }
+                        }
                     }
                 }
             } catch (Throwable $e) {
@@ -388,6 +396,19 @@ class CampaignAutoFailoverService
                 if (is_string($d) && trim($d) !== '') {
                     $domains[] = strtolower(trim($d));
                 }
+            }
+        }
+
+        $ipIds = array_values(array_filter(array_map('strval', (array) ($setup['ip_ids'] ?? [])), 'ctype_digit'));
+        if ($ipIds !== [] && in_array((string) ($setup['route_option'] ?? ''), ['vmta', 'smtp'], true)) {
+            $vmtaNames = ManagedServerMta::query()
+                ->whereIn('id', array_map('intval', $ipIds))
+                ->pluck('name')
+                ->map(fn ($n): string => strtolower(trim((string) $n)))
+                ->filter()
+                ->all();
+            if ($vmtaNames !== []) {
+                return array_values(array_unique($vmtaNames));
             }
         }
 

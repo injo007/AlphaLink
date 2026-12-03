@@ -57,8 +57,14 @@ class CampaignAutoFailoverService
             return false;
         }
 
-        $rawPatterns = (string) data_get($run->execution_options, 'failover_error_patterns', '421, rate limit, too many connections, temporarily deferred, user complaints');
-        $patterns = array_filter(array_map('trim', explode(',', strtolower($rawPatterns))));
+        $rawPatterns = data_get($run->execution_options, 'failover_error_patterns', '421, rate limit, too many connections, temporarily deferred, user complaints');
+        $rawList = is_array($rawPatterns)
+            ? $rawPatterns
+            : (preg_split('/[\r\n,;]+/', strtolower((string) $rawPatterns)) ?: []);
+        $patterns = array_values(array_unique(array_filter(array_map(
+            static fn (mixed $item): string => strtolower(trim((string) $item)),
+            $rawList,
+        ), static fn (string $pattern): bool => $pattern !== '')));
 
         $normalizedError = strtolower($errorText);
         foreach ($patterns as $pattern) {

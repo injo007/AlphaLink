@@ -1192,6 +1192,237 @@
                 .campaign-create-page .campaign-create-summary { min-width: 0; }
                 .campaign-create-page .campaign-summary-actions > * { max-width: 100%; }
             }
+            .campaign-create-page .campaign-failover-card {
+                background: color-mix(in srgb, var(--co-surface-muted, #f8f7fd) 55%, var(--co-surface, #fff));
+                border: 1px solid var(--co-border, #e1def4);
+                border-radius: 14px;
+                padding: 16px;
+                transition: border-color .16s ease, box-shadow .16s ease;
+            }
+            .campaign-create-page .campaign-failover-card.is-enabled {
+                border-color: color-mix(in srgb, var(--co-purple, #7a3cff) 34%, var(--co-border, #e1def4));
+                box-shadow: 0 8px 24px color-mix(in srgb, var(--co-purple, #7a3cff) 7%, transparent);
+            }
+            .campaign-create-page .campaign-failover-header {
+                align-items: center;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 12px;
+                justify-content: space-between;
+            }
+            .campaign-create-page .campaign-failover-title-wrap {
+                align-items: center;
+                display: flex;
+                gap: 11px;
+                min-width: 0;
+            }
+            .campaign-create-page .campaign-failover-icon {
+                align-items: center;
+                background: color-mix(in srgb, var(--co-purple, #7a3cff) 12%, var(--co-surface, #fff));
+                border: 1px solid color-mix(in srgb, var(--co-purple, #7a3cff) 24%, var(--co-border, #e1def4));
+                border-radius: 10px;
+                color: var(--co-purple, #7a3cff);
+                display: inline-flex;
+                flex: 0 0 36px;
+                height: 36px;
+                justify-content: center;
+                font-size: 14px;
+            }
+            .campaign-create-page .campaign-failover-title {
+                color: var(--co-ink, #1e214d);
+                font-size: 13px;
+                font-weight: 800;
+                margin: 0;
+            }
+            .campaign-create-page .campaign-failover-subtitle {
+                color: var(--co-muted, #64709b);
+                font-size: 11px;
+                margin: 2px 0 0;
+            }
+            .campaign-create-page .campaign-failover-header-actions {
+                align-items: center;
+                display: flex;
+                gap: 10px;
+            }
+            .campaign-create-page .campaign-failover-count {
+                background: color-mix(in srgb, var(--co-purple, #7a3cff) 10%, var(--co-surface, #fff));
+                border: 1px solid color-mix(in srgb, var(--co-purple, #7a3cff) 22%, var(--co-border, #e1def4));
+                border-radius: 999px;
+                color: var(--co-purple, #7a3cff);
+                font-size: 10px;
+                font-weight: 800;
+                padding: 4px 10px;
+                white-space: nowrap;
+            }
+            .campaign-create-page .campaign-failover-body {
+                border-top: 1px solid var(--co-border, #e1def4);
+                margin-top: 14px;
+                padding-top: 14px;
+            }
+            .campaign-create-page .campaign-failover-section-head {
+                align-items: center;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                justify-content: space-between;
+                margin-bottom: 8px;
+            }
+            .campaign-create-page .campaign-failover-section-head label {
+                color: var(--co-ink, #1e214d);
+                font-size: 11px;
+                font-weight: 800;
+                margin: 0;
+            }
+            .campaign-create-page .campaign-failover-utility-links {
+                display: flex;
+                gap: 10px;
+            }
+            .campaign-create-page .campaign-failover-link-btn {
+                background: none;
+                border: 0;
+                color: var(--co-purple, #7a3cff);
+                cursor: pointer;
+                font-size: 11px;
+                font-weight: 700;
+                padding: 0;
+            }
+            .campaign-create-page .campaign-failover-link-btn:hover { text-decoration: underline; }
+            .campaign-create-page .campaign-failover-link-btn.is-muted { color: var(--co-muted, #64709b); }
+            .campaign-create-page .campaign-failover-tags {
+                align-items: center;
+                background: var(--co-surface, #fff);
+                border: 1px solid var(--co-border-strong, var(--co-border, #d8d4ef));
+                border-radius: 10px;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+                min-height: 46px;
+                padding: 8px 10px;
+            }
+            .campaign-create-page .campaign-failover-tag {
+                align-items: center;
+                background: color-mix(in srgb, var(--co-purple, #7a3cff) 9%, var(--co-surface, #fff));
+                border: 1px solid color-mix(in srgb, var(--co-purple, #7a3cff) 24%, var(--co-border, #e1def4));
+                border-radius: 999px;
+                color: var(--co-ink, #1e214d);
+                display: inline-flex;
+                font-size: 11px;
+                font-weight: 700;
+                gap: 6px;
+                padding: 4px 8px 4px 10px;
+            }
+            .campaign-create-page .campaign-failover-tag code {
+                background: none;
+                color: var(--co-purple, #7a3cff);
+                font-size: 11px;
+                font-weight: 700;
+                padding: 0;
+            }
+            .campaign-create-page .campaign-failover-tag button {
+                align-items: center;
+                background: color-mix(in srgb, var(--co-purple, #7a3cff) 14%, transparent);
+                border: 0;
+                border-radius: 50%;
+                color: var(--co-purple, #7a3cff);
+                cursor: pointer;
+                display: inline-flex;
+                font-size: 10px;
+                height: 16px;
+                justify-content: center;
+                line-height: 1;
+                padding: 0;
+                width: 16px;
+            }
+            .campaign-create-page .campaign-failover-tag button:hover {
+                background: #d9475b;
+                color: #fff;
+            }
+            .campaign-create-page .campaign-failover-empty {
+                color: var(--co-muted, #64709b);
+                font-size: 11px;
+            }
+            .campaign-create-page .campaign-failover-input-row {
+                display: flex;
+                gap: 8px;
+                margin-top: 8px;
+            }
+            .campaign-create-page .campaign-failover-input-row .form-control {
+                flex: 1 1 auto;
+                min-height: 38px;
+            }
+            .campaign-create-page .campaign-failover-add-btn {
+                align-items: center;
+                background: linear-gradient(110deg, var(--co-purple-bright, #9a4cff), var(--co-purple, #7a3cff));
+                border: 1px solid var(--co-purple, #7a3cff);
+                border-radius: 9px;
+                color: #fff;
+                cursor: pointer;
+                display: inline-flex;
+                flex: 0 0 auto;
+                font-size: 11px;
+                font-weight: 750;
+                gap: 6px;
+                min-height: 38px;
+                padding: 0 14px;
+                white-space: nowrap;
+            }
+            .campaign-create-page .campaign-failover-add-btn:hover { filter: brightness(1.05); }
+            .campaign-create-page .campaign-failover-presets {
+                align-items: center;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+                margin-top: 10px;
+            }
+            .campaign-create-page .campaign-failover-presets-label {
+                color: var(--co-muted, #64709b);
+                font-size: 10px;
+                font-weight: 750;
+                margin-right: 2px;
+                text-transform: uppercase;
+            }
+            .campaign-create-page .campaign-failover-preset {
+                background: var(--co-surface, #fff);
+                border: 1px dashed var(--co-border-strong, var(--co-border, #d8d4ef));
+                border-radius: 999px;
+                color: var(--co-muted, #64709b);
+                cursor: pointer;
+                font-size: 10px;
+                font-weight: 700;
+                padding: 3px 9px;
+                transition: all .14s ease;
+            }
+            .campaign-create-page .campaign-failover-preset:hover {
+                border-color: var(--co-purple, #7a3cff);
+                color: var(--co-purple, #7a3cff);
+            }
+            .campaign-create-page .campaign-failover-preset.is-active {
+                background: color-mix(in srgb, var(--co-purple, #7a3cff) 10%, var(--co-surface, #fff));
+                border-style: solid;
+                border-color: color-mix(in srgb, var(--co-purple, #7a3cff) 32%, var(--co-border, #e1def4));
+                color: var(--co-purple, #7a3cff);
+            }
+            .campaign-create-page .campaign-failover-settings-grid {
+                display: grid;
+                gap: 12px;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                margin-top: 14px;
+            }
+            .campaign-create-page .campaign-failover-setting-box {
+                background: var(--co-surface, #fff);
+                border: 1px solid var(--co-border, #e1def4);
+                border-radius: 10px;
+                padding: 11px 12px;
+            }
+            .campaign-create-page .campaign-failover-setting-box label {
+                color: var(--co-ink, #1e214d);
+                font-size: 11px;
+                font-weight: 800;
+                margin-bottom: 5px;
+            }
+            @media (max-width: 640px) {
+                .campaign-create-page .campaign-failover-settings-grid { grid-template-columns: minmax(0, 1fr); }
+            }
             @media (prefers-reduced-motion: reduce) {
                 .campaign-create-page *,
                 .campaign-create-page *::before,
@@ -1689,29 +1920,64 @@
                                         <input id="send-{{ $field }}" name="send_setup[{{ $field }}]" type="number" min="{{ $minimum }}" class="form-control" value="{{ $setup[$field] }}" required>
                                     </div>
                                 @endforeach
-                                <div class="col-12 mt-3 pt-3 border-top">
-                                    <div class="custom-control custom-switch mb-2">
-                                        <input type="checkbox" class="custom-control-input" id="auto-failover-toggle" name="send_setup[auto_failover_enabled]" value="1" @checked($setup['auto_failover_enabled'])>
-                                        <label class="custom-control-label font-weight-bold" for="auto-failover-toggle">
-                                            <i class="fas fa-shield-alt text-primary mr-1" aria-hidden="true"></i> Automated PMTA Deferral Failover (Circuit Breaker)
-                                        </label>
-                                    </div>
-                                    <div id="auto-failover-options" class="{{ $setup['auto_failover_enabled'] ? '' : 'd-none' }}">
-                                        <div class="row">
-                                            <div class="form-group col-12 col-md-6">
-                                                <label for="failover-error-patterns"><small class="font-weight-bold">Target Deferral Error Patterns (comma-separated):</small></label>
-                                                <input id="failover-error-patterns" name="send_setup[failover_error_patterns]" type="text" class="form-control form-control-sm" value="{{ $setup['failover_error_patterns'] }}" placeholder="421, rate limit, too many connections, temporarily deferred">
-                                                <small class="form-text text-muted">Triggers failover when an in-flight queue or rejection contains any of these patterns.</small>
+                                <div class="col-12 mt-3">
+                                    <div id="campaign-failover-card" class="campaign-failover-card {{ $setup['auto_failover_enabled'] ? 'is-enabled' : '' }}">
+                                        <div class="campaign-failover-header">
+                                            <div class="campaign-failover-title-wrap">
+                                                <span class="campaign-failover-icon" aria-hidden="true"><i class="fas fa-shield-alt"></i></span>
+                                                <div>
+                                                    <h4 class="campaign-failover-title">Automated PMTA Deferral Failover (Circuit Breaker)</h4>
+                                                    <p class="campaign-failover-subtitle">Pause &amp; remove a domain/VMTA when PMTA queue errors hit your threshold.</p>
+                                                </div>
                                             </div>
-                                            <div class="form-group col-6 col-md-3">
-                                                <label for="failover-threshold"><small class="font-weight-bold">Error Threshold:</small></label>
-                                                <input id="failover-threshold" name="send_setup[failover_threshold]" type="number" min="1" max="100" class="form-control form-control-sm" value="{{ $setup['failover_threshold'] }}">
-                                                <small class="form-text text-muted">Error count before pausing & dropping domain.</small>
+                                            <div class="campaign-failover-header-actions">
+                                                <span id="failover-pattern-count" class="campaign-failover-count {{ $setup['auto_failover_enabled'] ? '' : 'd-none' }}">0 queue errors</span>
+                                                <div class="custom-control custom-switch mb-0">
+                                                    <input type="checkbox" class="custom-control-input" id="auto-failover-toggle" name="send_setup[auto_failover_enabled]" value="1" @checked($setup['auto_failover_enabled'])>
+                                                    <label class="custom-control-label font-weight-bold small" for="auto-failover-toggle">Enable</label>
+                                                </div>
                                             </div>
-                                            <div class="form-group col-6 col-md-3 d-flex align-items-center pt-3">
-                                                <div class="custom-control custom-checkbox">
-                                                    <input type="checkbox" class="custom-control-input" id="failover-purge-spool" name="send_setup[failover_purge_spool]" value="1" @checked($setup['failover_purge_spool'])>
-                                                    <label class="custom-control-label small" for="failover-purge-spool">Purge PMTA Queue</label>
+                                        </div>
+
+                                        <div id="auto-failover-options" class="campaign-failover-body {{ $setup['auto_failover_enabled'] ? '' : 'd-none' }}">
+                                            <input id="failover-error-patterns" name="send_setup[failover_error_patterns]" type="hidden" value="{{ $setup['failover_error_patterns'] }}">
+
+                                            <div class="campaign-failover-section-head">
+                                                <label for="failover-error-input"><i class="fas fa-list-ul mr-1 text-primary" aria-hidden="true"></i> Target Queue &amp; Deferral Errors (match any)</label>
+                                                <div class="campaign-failover-utility-links">
+                                                    <button type="button" id="failover-reset-defaults" class="campaign-failover-link-btn">Reset defaults</button>
+                                                    <button type="button" id="failover-clear-all" class="campaign-failover-link-btn is-muted">Clear all</button>
+                                                </div>
+                                            </div>
+
+                                            <div id="failover-tags-list" class="campaign-failover-tags" aria-live="polite"></div>
+
+                                            <div class="campaign-failover-input-row">
+                                                <input id="failover-error-input" type="text" class="form-control form-control-sm" placeholder="Add queue error or SMTP code (e.g. 451, try again later) — paste multiple separated by commas or newlines">
+                                                <button type="button" id="failover-error-add" class="campaign-failover-add-btn">
+                                                    <i class="fas fa-plus" aria-hidden="true"></i> Add Error
+                                                </button>
+                                            </div>
+
+                                            <div class="campaign-failover-presets" id="failover-presets">
+                                                <span class="campaign-failover-presets-label">Quick add:</span>
+                                                @foreach (['421', '451', '452', 'rate limit', 'too many connections', 'temporarily deferred', 'user complaints', 'try again later', 'over quota', 'blocked'] as $preset)
+                                                    <button type="button" class="campaign-failover-preset" data-failover-preset="{{ $preset }}">+ {{ $preset }}</button>
+                                                @endforeach
+                                            </div>
+
+                                            <div class="campaign-failover-settings-grid">
+                                                <div class="campaign-failover-setting-box">
+                                                    <label for="failover-threshold"><i class="fas fa-tachometer-alt mr-1 text-primary" aria-hidden="true"></i> Error Threshold</label>
+                                                    <input id="failover-threshold" name="send_setup[failover_threshold]" type="number" min="1" max="500" class="form-control form-control-sm" value="{{ $setup['failover_threshold'] }}">
+                                                    <small class="form-text text-muted mb-0">Matching queue/rejection count before dropping the domain.</small>
+                                                </div>
+                                                <div class="campaign-failover-setting-box d-flex flex-column justify-content-center">
+                                                    <div class="custom-control custom-switch">
+                                                        <input type="checkbox" class="custom-control-input" id="failover-purge-spool" name="send_setup[failover_purge_spool]" value="1" @checked($setup['failover_purge_spool'])>
+                                                        <label class="custom-control-label mb-1" for="failover-purge-spool">Purge PMTA Queue on Failover</label>
+                                                    </div>
+                                                    <small class="form-text text-muted mt-0 mb-0">Flush queued messages for the removed domain from PMTA spool.</small>
                                                 </div>
                                             </div>
                                         </div>
@@ -3530,12 +3796,154 @@
             updateSummary();
 
             const failoverToggle = document.getElementById('auto-failover-toggle');
+            const failoverCard = document.getElementById('campaign-failover-card');
             const failoverOptions = document.getElementById('auto-failover-options');
+            const failoverHiddenInput = document.getElementById('failover-error-patterns');
+            const failoverTagsList = document.getElementById('failover-tags-list');
+            const failoverErrorInput = document.getElementById('failover-error-input');
+            const failoverAddBtn = document.getElementById('failover-error-add');
+            const failoverResetBtn = document.getElementById('failover-reset-defaults');
+            const failoverClearBtn = document.getElementById('failover-clear-all');
+            const failoverCountBadge = document.getElementById('failover-pattern-count');
+            const failoverPresetBtns = Array.from(document.querySelectorAll('[data-failover-preset]'));
+            const DEFAULT_FAILOVER_PATTERNS = ['421', 'rate limit', 'too many connections', 'temporarily deferred', 'user complaints'];
+
+            const parseFailoverPatterns = raw => {
+                const seen = new Set();
+                const items = [];
+                String(raw || '').split(/[\r\n,;]+/).forEach(part => {
+                    const trimmed = part.trim();
+                    const key = trimmed.toLowerCase();
+                    if (trimmed && !seen.has(key)) {
+                        seen.add(key);
+                        items.push(trimmed);
+                    }
+                });
+                return items;
+            };
+
+            let failoverPatterns = failoverHiddenInput ? parseFailoverPatterns(failoverHiddenInput.value) : [];
+
+            const renderFailoverPatterns = () => {
+                if (!failoverHiddenInput || !failoverTagsList) return;
+                failoverHiddenInput.value = failoverPatterns.join(', ');
+                failoverTagsList.innerHTML = '';
+
+                if (failoverCountBadge) {
+                    failoverCountBadge.textContent = `${failoverPatterns.length} queue ${failoverPatterns.length === 1 ? 'error' : 'errors'}`;
+                }
+
+                if (failoverPatterns.length === 0) {
+                    const empty = document.createElement('span');
+                    empty.className = 'campaign-failover-empty';
+                    empty.textContent = 'No queue errors configured yet — add an error code or phrase below.';
+                    failoverTagsList.appendChild(empty);
+                } else {
+                    failoverPatterns.forEach((pattern, index) => {
+                        const chip = document.createElement('span');
+                        chip.className = 'campaign-failover-tag';
+                        const code = document.createElement('code');
+                        code.textContent = pattern;
+                        const removeBtn = document.createElement('button');
+                        removeBtn.type = 'button';
+                        removeBtn.setAttribute('aria-label', `Remove ${pattern}`);
+                        removeBtn.innerHTML = '&times;';
+                        removeBtn.addEventListener('click', () => {
+                            failoverPatterns.splice(index, 1);
+                            renderFailoverPatterns();
+                        });
+                        chip.append(code, removeBtn);
+                        failoverTagsList.appendChild(chip);
+                    });
+                }
+
+                const activeKeys = new Set(failoverPatterns.map(item => item.toLowerCase()));
+                failoverPresetBtns.forEach(btn => {
+                    const preset = String(btn.dataset.failoverPreset || '');
+                    const isActive = activeKeys.has(preset.toLowerCase());
+                    btn.classList.toggle('is-active', isActive);
+                    btn.textContent = `${isActive ? '✓' : '+'} ${preset}`;
+                });
+            };
+
+            const addFailoverPatterns = raw => {
+                const incoming = parseFailoverPatterns(raw);
+                if (incoming.length === 0) return;
+                const existing = new Set(failoverPatterns.map(item => item.toLowerCase()));
+                incoming.forEach(item => {
+                    if (!existing.has(item.toLowerCase())) {
+                        existing.add(item.toLowerCase());
+                        failoverPatterns.push(item);
+                    }
+                });
+                renderFailoverPatterns();
+            };
+
             if (failoverToggle && failoverOptions) {
                 failoverToggle.addEventListener('change', () => {
                     failoverOptions.classList.toggle('d-none', !failoverToggle.checked);
+                    failoverCard?.classList.toggle('is-enabled', failoverToggle.checked);
+                    failoverCountBadge?.classList.toggle('d-none', !failoverToggle.checked);
                 });
             }
+
+            if (failoverAddBtn && failoverErrorInput) {
+                const commitFailoverInput = () => {
+                    if (failoverErrorInput.value.trim() !== '') {
+                        addFailoverPatterns(failoverErrorInput.value);
+                        failoverErrorInput.value = '';
+                    }
+                };
+                failoverAddBtn.addEventListener('click', () => {
+                    commitFailoverInput();
+                    failoverErrorInput.focus();
+                });
+                failoverErrorInput.addEventListener('blur', commitFailoverInput);
+                form.addEventListener('submit', commitFailoverInput);
+                failoverErrorInput.addEventListener('keydown', event => {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        commitFailoverInput();
+                    } else if (event.key === 'Backspace' && failoverErrorInput.value === '' && failoverPatterns.length > 0) {
+                        failoverPatterns.pop();
+                        renderFailoverPatterns();
+                    }
+                });
+                failoverErrorInput.addEventListener('paste', event => {
+                    const pasted = event.clipboardData?.getData('text') || '';
+                    if (/[\r\n,;]/.test(pasted)) {
+                        event.preventDefault();
+                        addFailoverPatterns(pasted);
+                        failoverErrorInput.value = '';
+                    }
+                });
+            }
+
+            failoverPresetBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const preset = String(btn.dataset.failoverPreset || '').trim();
+                    if (!preset) return;
+                    const idx = failoverPatterns.findIndex(item => item.toLowerCase() === preset.toLowerCase());
+                    if (idx >= 0) {
+                        failoverPatterns.splice(idx, 1);
+                        renderFailoverPatterns();
+                    } else {
+                        addFailoverPatterns(preset);
+                    }
+                });
+            });
+
+            failoverResetBtn?.addEventListener('click', () => {
+                failoverPatterns = [...DEFAULT_FAILOVER_PATTERNS];
+                renderFailoverPatterns();
+            });
+
+            failoverClearBtn?.addEventListener('click', () => {
+                failoverPatterns = [];
+                renderFailoverPatterns();
+            });
+
+            renderFailoverPatterns();
 
             const summaryLayout = document.querySelector('.campaign-create-layout');
             const summaryToggle = document.getElementById('campaign-summary-toggle');

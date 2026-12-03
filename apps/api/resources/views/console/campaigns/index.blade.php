@@ -1720,11 +1720,17 @@
                 bannerLeft.className = 'd-flex align-items-center flex-wrap';
 
                 if (data.auto_failover_enabled) {
+                    const patternChips = String(data.patterns || '')
+                        .split(/[\r\n,;]+/)
+                        .map(p => p.trim())
+                        .filter(Boolean)
+                        .map(p => `<code class="badge badge-light border text-primary px-2 py-1 mr-1 mb-1">${escapeHtml(p)}</code>`)
+                        .join('');
                     bannerLeft.innerHTML = `
-                        <span class="badge badge-success px-2 py-1 mr-2"><i class="fas fa-shield-alt mr-1"></i> CIRCUIT BREAKER: ENABLED</span>
-                        <span class="badge badge-info px-2 py-1 mr-2">Threshold: ${data.threshold} errors</span>
-                        <span class="badge badge-secondary px-2 py-1 mr-2">Spool Purge: ${data.purge_spool ? 'Active' : 'Off'}</span>
-                        <span class="small text-muted">Patterns: <code>${escapeHtml(data.patterns)}</code></span>
+                        <span class="badge badge-success px-2 py-1 mr-2 mb-1"><i class="fas fa-shield-alt mr-1"></i> CIRCUIT BREAKER: ENABLED</span>
+                        <span class="badge badge-info px-2 py-1 mr-2 mb-1">Threshold: ${data.threshold} errors</span>
+                        <span class="badge badge-secondary px-2 py-1 mr-2 mb-1">Spool Purge: ${data.purge_spool ? 'Active' : 'Off'}</span>
+                        <span class="small text-muted mr-1 mb-1">Queue Errors:</span>${patternChips || '<span class="small text-muted mb-1">None</span>'}
                     `;
                 } else {
                     bannerLeft.innerHTML = `

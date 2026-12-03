@@ -1616,6 +1616,23 @@ class WorkspaceConsoleController extends Controller
                 $sendSetup['send_type'] = $fields['send_type'];
                 $sendSetup['parameters'] = array_intersect_key($fields, array_flip(['total_send', 'fraction_ip', 'sleep_email', 'sleep_ip', 'seed_every', 'bounce_limit', 'duplicate_data']));
             }
+            if (array_intersect(['auto_failover_enabled', 'failover_error_patterns', 'failover_threshold', 'failover_purge_spool', 'total_send'], array_keys($revisionSetupInput)) !== []) {
+                $failoverFields = $request->validate([
+                    'send_setup.auto_failover_enabled' => ['sometimes', 'boolean'],
+                    'send_setup.failover_error_patterns' => ['nullable', 'string', 'max:2000'],
+                    'send_setup.failover_threshold' => ['sometimes', 'integer', 'min:1', 'max:500'],
+                    'send_setup.failover_purge_spool' => ['sometimes', 'boolean'],
+                ])['send_setup'] ?? [];
+                $rawFailoverPatterns = (string) ($failoverFields['failover_error_patterns'] ?? ($sendSetup['failover_error_patterns'] ?? '421, rate limit, too many connections, temporarily deferred, user complaints'));
+                $normalizedFailoverPatterns = implode(', ', array_values(array_unique(array_filter(array_map(
+                    static fn (string $item): string => trim($item),
+                    preg_split('/[\r\n,;]+/', $rawFailoverPatterns) ?: [],
+                ), static fn (string $item): bool => $item !== ''))));
+                $sendSetup['auto_failover_enabled'] = (bool) ($failoverFields['auto_failover_enabled'] ?? false);
+                $sendSetup['failover_error_patterns'] = $normalizedFailoverPatterns;
+                $sendSetup['failover_threshold'] = (int) ($failoverFields['failover_threshold'] ?? ($sendSetup['failover_threshold'] ?? 5));
+                $sendSetup['failover_purge_spool'] = (bool) ($failoverFields['failover_purge_spool'] ?? false);
+            }
         }
         if (is_array($sendSetup) && is_array($revisionSetupInput) && array_key_exists('negative_id', $revisionSetupInput)) {
             $negativeSelection = $request->validate(['send_setup.negative_id' => ['nullable', 'integer', 'min:1']]);

@@ -45,8 +45,16 @@ class AlphaLinkCentos9NpDeploymentStage
         // Stop any previous PMTA services if switching from PMTA to NP
         $commands->exec('systemctl disable --now pmta pmtahttp 2>/dev/null || true');
 
-        // Install Postfix, OpenDKIM, Python3, and ensure Nginx runtime is healthy
-        $commands->exec('dnf install -y postfix opendkim opendkim-tools python3 nginx');
+        // Install Postfix, Python3, and Nginx first (separate from EPEL's opendkim so a missing optional package never blocks Postfix)
+        $postfixInstall = $commands->exec('dnf install -y postfix python3 nginx 2>&1; rpm -q postfix >/dev/null 2>&1 && printf ALPHALINK_POSTFIX_PKG_OK || true');
+        if (! is_string($postfixInstall) || ! str_contains($postfixInstall, 'ALPHALINK_POSTFIX_PKG_OK')) {
+            throw new RuntimeException('Postfix package could not be installed during NP setup: '.trim((string) $postfixInstall));
+        }
+        $opendkimAvailable = false;
+        if ($enableDkim) {
+            $dkimInstall = $commands->exec('dnf install -y opendkim opendkim-tools 2>&1 >/dev/null; rpm -q opendkim >/dev/null 2>&1 && printf ALPHALINK_OPENDKIM_OK || true');
+            $opendkimAvailable = is_string($dkimInstall) && str_contains($dkimInstall, 'ALPHALINK_OPENDKIM_OK');
+        }
         $nginxCheck = $commands->exec($this->nginxRuntimeRepair->command());
         if (! is_string($nginxCheck) || ! str_contains($nginxCheck, 'ALPHALINK_NGINX_RUNTIME_READY')) {
             throw new RuntimeException($this->nginxRuntimeRepair->formatFailureMessage(
@@ -104,6 +112,7 @@ class AlphaLinkCentos9NpDeploymentStage
             }
         }
 
+        $useDkimMilter = $enableDkim && $opendkimAvailable;
         $mynetworks = implode(' ', array_unique(['127.0.0.0/8', ...$pmtaRelayIps]));
         $mainCf = implode("\n", array_filter([
             "myhostname = {$primaryHostname}",
@@ -129,10 +138,10 @@ class AlphaLinkCentos9NpDeploymentStage
             'minimal_backoff_time = 5m',
             'queue_run_delay = 5m',
             'message_size_limit = 26214400',
-            $enableDkim ? 'milter_default_action = accept' : null,
-            $enableDkim ? 'milter_protocol = 6' : null,
-            $enableDkim ? 'smtpd_milters = inet:127.0.0.1:8891' : null,
-            $enableDkim ? 'non_smtpd_milters = inet:127.0.0.1:8891' : null,
+            $useDkimMilter ? 'milter_default_action = accept' : null,
+            $useDkimMilter ? 'milter_protocol = 6' : null,
+            $useDkimMilter ? 'smtpd_milters = inet:127.0.0.1:8891' : null,
+            $useDkimMilter ? 'non_smtpd_milters = inet:127.0.0.1:8891' : null,
         ], static fn (?string $line): bool => $line !== null))."\n";
 
         $masterCfLines[] = '# END ALPHALINK NP';
@@ -144,7 +153,7 @@ class AlphaLinkCentos9NpDeploymentStage
         $files->upload("", '/etc/postfix/np_hold_domains');
         $commands->exec('postmap /etc/postfix/np_hold_domains');
 
-        if ($enableDkim) {
+        if ($useDkimMilter) {
             $openDkimConf = implode("\n", [
                 'PidFile /run/opendkim/opendkim.pid',
                 'Mode sv',

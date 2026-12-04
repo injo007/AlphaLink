@@ -45,6 +45,7 @@ class AlphaLinkCentos9BulkInstallRowRunner implements AlphaLinkBulkInstallRowRun
             }
             $selected[$option] = $options[$option];
         }
+        $selected['pmta'] = (bool) ($options['pmta'] ?? true);
         $version = $options['pmta_version'] ?? null;
         if (! in_array($version, [40, 45, 50], true)) {
             throw new InvalidArgumentException('The selected PMTA version is invalid.');

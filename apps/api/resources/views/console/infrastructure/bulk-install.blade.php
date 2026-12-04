@@ -164,5 +164,5 @@
 @endsection
 
 @push('scripts')
-    <script type="module" src="/alphalink/infrastructure/bulk-install.js"></script>
+    <script type="module" src="/alphalink/infrastructure/bulk-install.js?v={{ filemtime(public_path('alphalink/infrastructure/bulk-install.js')) }}"></script>
 @endpush

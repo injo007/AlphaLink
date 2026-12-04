@@ -222,7 +222,10 @@ class AlphaLinkBulkInstallCompletionPlanner
     /** @param array<string, mixed> $options */
     private function validateOptions(array $options): void
     {
-        unset($options['clean_dns']);
+        if (array_key_exists('pmta', $options) && ! is_bool($options['pmta'])) {
+            throw new InvalidArgumentException('Installation completion options must be booleans.');
+        }
+        unset($options['clean_dns'], $options['pmta']);
         $expected = ['tracking', 'proxy', 'imap', 'spf', 'dkim', 'dmarc', 'https'];
         $keys = array_keys($options);
         sort($keys);

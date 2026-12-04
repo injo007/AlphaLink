@@ -395,7 +395,7 @@
                     </div>
                     <div class="d-flex align-items-center flex-wrap" style="gap: 8px;">
                         <input id="np-server-search" type="text" class="form-control form-control-sm" placeholder="Search server (hostname, IP, domain)..." style="width: 220px; height: 28px; font-size: 0.76rem;">
-                        <a href="{{ route('clean.console.servers.index', [], false) }}" class="pmta-btn pmta-btn-red" style="text-decoration: none;"><i class="fas fa-plus"></i> Add Server</a>
+                        <a href="{{ route('console.infrastructure.servers.index', ['workspace' => $workspace->getKey()], false) }}" class="pmta-btn pmta-btn-red" style="text-decoration: none;"><i class="fas fa-plus"></i> Add Server</a>
                     </div>
                 </div>
 

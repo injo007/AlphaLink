@@ -67,6 +67,7 @@ class AlphaLinkBulkInstallRowProcessPayload
             'domain_id' => ['required', 'string', 'max:255'],
             'run_id' => ['required', 'uuid'],
             'pmta_version' => ['required', 'integer', Rule::in([40, 45, 50])],
+            'pmta' => ['sometimes', 'boolean'],
             'tracking' => ['required', 'boolean'],
             'proxy' => ['required', 'boolean'],
             'imap' => ['required', 'boolean'],

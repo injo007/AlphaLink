@@ -32,6 +32,7 @@ class AlphaLinkCentos9NpDeploymentStage
         bool $enableDkim,
         ?string $defaultDkimPrivateKey = null,
         ?string $existingToken = null,
+        array $allowedClientIps = [],
     ): array {
         if ($rows === []) {
             throw new RuntimeException('NP setup requires at least one server IP row.');
@@ -113,7 +114,22 @@ class AlphaLinkCentos9NpDeploymentStage
         }
 
         $useDkimMilter = $enableDkim && $opendkimAvailable;
-        $mynetworks = implode(' ', array_unique(['127.0.0.0/8', ...$pmtaRelayIps]));
+        $localAppIp = null;
+        try {
+            $resolvedEgress = app(AlphaLinkPublicIpv4EgressResolver::class)->resolve();
+            if (is_string($resolvedEgress) && filter_var($resolvedEgress, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+                $localAppIp = $resolvedEgress;
+            }
+        } catch (\Throwable) {
+            $localAppIp = null;
+        }
+        $mynetworksList = array_values(array_unique(array_filter([
+            '127.0.0.0/8',
+            $localAppIp,
+            ...$pmtaRelayIps,
+            ...$allowedClientIps,
+        ], static fn (?string $ip): bool => is_string($ip) && $ip !== '')));
+        $mynetworks = implode(' ', $mynetworksList);
         $mainCf = implode("\n", array_filter([
             "myhostname = {$primaryHostname}",
             "mydomain = {$mainDomain}",

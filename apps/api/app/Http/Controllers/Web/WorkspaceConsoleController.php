@@ -2310,7 +2310,12 @@ class WorkspaceConsoleController extends Controller
                 preg_match('/^Content-Type:\s*text\/html/im', $renderedHeader) === 1,
             );
             $renderedReturnPath = $tagRenderer->render((string) ($data['return_path'] ?? ''), $tags, $placeholderRows, $index, $cache);
-            if ($data['send_setup']['route_option'] === 'vmta') {
+            if ($selectedServer->mta_engine === 'np' || $data['send_setup']['route_option'] === 'np') {
+                $npRoute = $data['send_setup']['route_option'] === 'smtp' && isset($routeChoice['id'])
+                    ? 'np_smtp_'.$routeChoice['id']
+                    : (trim((string) ($routeChoice['np_transport'] ?? '')) ?: 'np_1');
+                $renderedHeader = $this->campaignTestHeaderWithVirtualMta($renderedHeader, $npRoute, true);
+            } elseif ($data['send_setup']['route_option'] === 'vmta') {
                 $renderedHeader = $this->campaignTestHeaderWithVirtualMta(
                     $renderedHeader,
                     (string) $routeChoice['pmta_name'],
@@ -2941,12 +2946,12 @@ class WorkspaceConsoleController extends Controller
      * Force the selected PMTA VMTA onto the message so an editable header
      * cannot silently route the test through PMTA's default virtual MTA.
      */
-    private function campaignTestHeaderWithVirtualMta(string $header, string $virtualMtaName): string
+    private function campaignTestHeaderWithVirtualMta(string $header, string $virtualMtaName, bool $isNp = false): string
     {
         $header = str_replace(["\r\n", "\r"], "\n", $header);
-        $header = preg_replace('/^x-virtual-mta\s*:[^\n]*(?:\n[ \t][^\n]*)*/im', '', $header) ?? $header;
+        $header = preg_replace('/^(?:x-virtual-mta|x-alphalink-np-route)\s*:[^\n]*(?:\n[ \t][^\n]*)*/im', '', $header) ?? $header;
 
-        return rtrim($header, "\n")."\nX-virtual-MTA: ".$virtualMtaName;
+        return rtrim($header, "\n")."\n".($isNp ? 'X-AlphaLink-NP-Route: ' : 'X-virtual-MTA: ').$virtualMtaName;
     }
 
     private function campaignHeaderEmailAddress(string $header, string $field): string

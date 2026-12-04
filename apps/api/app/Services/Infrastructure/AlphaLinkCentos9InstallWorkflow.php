@@ -547,6 +547,8 @@ class AlphaLinkCentos9InstallWorkflow
                 $settings['dkim_selector'],
                 $options['dkim'],
                 $settings['dkim_key'],
+                null,
+                [...($settings['dev_ips'] ?? []), ...($settings['production_ips'] ?? [])],
             );
             $log('End Setting NP');
         }

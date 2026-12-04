@@ -40,6 +40,18 @@ class PmtaRemoteConfiguration
             return false;
         }
 
+        if ($server->mta_engine === 'np') {
+            $npTransport = preg_match('/-(\d+)$/', $virtualMtaName, $matches) === 1
+                ? 'np_smtp_'.$matches[1].' '
+                : '# BEGIN ALPHALINK NP WORKSPACE '.$userId;
+            $result = $this->open($server)->exec(
+                'if test -f /etc/postfix/master.cf && grep -Fq -- '.escapeshellarg($npTransport).' /etc/postfix/master.cf'
+                    .'; then echo __ALPHALINK_WORKSPACE_ROUTE_PRESENT__; else echo __ALPHALINK_WORKSPACE_ROUTE_MISSING__; fi',
+            );
+
+            return is_string($result) && str_contains($result, '__ALPHALINK_WORKSPACE_ROUTE_PRESENT__');
+        }
+
         $configuration = escapeshellarg('/etc/pmta/conf/workspace_'.$userId);
         $directive = escapeshellarg('<virtual-mta '.$virtualMtaName.'>');
         $result = $this->open($server)->exec(

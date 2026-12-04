@@ -484,6 +484,7 @@ class AlphaLinkCentos9ReinstallWorkflow
                 $options['dkim'],
                 $inputs['settings']['dkim_key'],
                 $existingNpToken,
+                [...($inputs['settings']['dev_ips'] ?? []), ...($inputs['settings']['production_ips'] ?? [])],
             );
             $log('End Setting NP');
         }

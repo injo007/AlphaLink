@@ -528,6 +528,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(200, {
                 "postfix": pf_state.strip() or "unknown",
                 "opendkim": dk_state.strip() or "unknown",
+                "all_paused": "*" in paused,
                 "version": pf_ver.strip() or "Postfix",
                 "uptime": sysinfo["uptime"],
                 "os": sysinfo["os"],
@@ -563,12 +564,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             rc, out, err = run_cmd(["postqueue", "-f"])
             return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "Queue flushed").strip()})
         if action == "pause_all":
-            rc, out, err = run_cmd(["postsuper", "-h", "ALL"])
-            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "All queued mail placed on hold").strip()})
+            domains = set(get_paused_domains())
+            domains.add("*")
+            with open(HOLD_FILE, "w", encoding="utf-8") as f:
+                for d in sorted(domains):
+                    f.write(f"{d} defer:Paused by AlphaLink NP Monitor\\n")
+            run_cmd(["postmap", HOLD_FILE])
+            run_cmd(["postfix", "reload"])
+            run_cmd(["postsuper", "-h", "ALL"])
+            return self._json(200, {"ok": True, "message": "Server delivery paused (all outbound mail held)"})
         if action == "resume_all":
-            rc, out, err = run_cmd(["postsuper", "-H", "ALL"])
+            domains = set(get_paused_domains())
+            domains.discard("*")
+            with open(HOLD_FILE, "w", encoding="utf-8") as f:
+                for d in sorted(domains):
+                    f.write(f"{d} defer:Paused by AlphaLink NP Monitor\\n")
+            run_cmd(["postmap", HOLD_FILE])
+            run_cmd(["postfix", "reload"])
+            run_cmd(["postsuper", "-H", "ALL"])
             run_cmd(["postqueue", "-f"])
-            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "All held mail released").strip()})
+            return self._json(200, {"ok": True, "message": "Server delivery resumed and queue flushed"})
         if action == "delete_deferred":
             rc, out, err = run_cmd(["postsuper", "-d", "ALL", "deferred"])
             return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "Deferred queue cleared").strip()})

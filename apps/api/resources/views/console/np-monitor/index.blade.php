@@ -787,8 +787,9 @@
                 }
                 const st = data.status;
                 const online = st.postfix === 'active';
-                document.querySelector('#det-badge').textContent = online ? 'Online' : 'Stopped';
-                document.querySelector('#det-badge').className = `badge badge-${online ? 'success' : 'danger'}`;
+                const paused = Boolean(st.all_paused);
+                document.querySelector('#det-badge').textContent = !online ? 'Stopped' : (paused ? 'Paused' : 'Online');
+                document.querySelector('#det-badge').className = `badge badge-${!online ? 'danger' : (paused ? 'warning' : 'success')}`;
                 document.querySelector('#det-dkim').textContent = `DKIM: ${(st.opendkim ?? 'unknown').toUpperCase()}`;
                 document.querySelector('#det-dkim').className = `badge badge-${st.opendkim === 'active' ? 'success' : 'secondary'}`;
                 document.querySelector('#det-sub').textContent = `IP: ${srv.ip} | Postfix ${st.version ?? ''} | OS: ${st.os ?? 'Linux'} | Uptime: ${st.uptime ?? '—'}`;
@@ -928,7 +929,10 @@
                     const q = st.queues ?? {};
                     const sent = tr.out_sent ?? 0, bnc = tr.out_bounced ?? 0, denom = sent + bnc;
                     const online = st.postfix === 'active';
-                    document.querySelector(`[data-col-status="${serverId}"]`).innerHTML = `<span class="pmta-dot ${online ? 'pmta-dot-on' : 'pmta-dot-off'}"></span>${online ? 'Online' : 'Stopped'}`;
+                    const paused = Boolean(st.all_paused);
+                    document.querySelector(`[data-col-status="${serverId}"]`).innerHTML = !online
+                        ? `<span class="pmta-dot pmta-dot-off"></span>Stopped`
+                        : (paused ? `<span class="pmta-dot" style="background:#eab308;"></span>Paused` : `<span class="pmta-dot pmta-dot-on"></span>Online`);
                     document.querySelector(`[data-col-in="${serverId}"]`).textContent = (tr.in ?? 0).toLocaleString();
                     document.querySelector(`[data-col-out="${serverId}"]`).textContent = sent.toLocaleString();
                     document.querySelector(`[data-col-q="${serverId}"]`).textContent = (q.total ?? 0).toLocaleString();
@@ -945,14 +949,19 @@
             }
 
             async function serverAction(serverId, action, target = '') {
-                const res = await fetch(`/app/workspaces/${workspaceId}/np-monitor/servers/${serverId}/action`, {
-                    method: 'POST',
-                    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
-                    body: JSON.stringify({ action, target }),
-                });
-                const body = await res.json();
-                notify(body.data?.message ?? body.message ?? 'Action executed.', body.ok ? 'success' : 'danger');
-                loadServer(serverId);
+                try {
+                    notify(`Executing ${action}...`, 'info');
+                    const res = await fetch(`/app/workspaces/${workspaceId}/np-monitor/servers/${serverId}/action`, {
+                        method: 'POST',
+                        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+                        body: JSON.stringify({ action, target }),
+                    });
+                    const body = await res.json().catch(() => ({ ok: false, message: `HTTP ${res.status}` }));
+                    notify(body.data?.message ?? body.message ?? `HTTP ${res.status}`, (res.ok && body.ok) ? 'success' : 'danger');
+                    loadServer(serverId);
+                } catch (err) {
+                    notify(`Action failed: ${err?.message ?? 'Network error'}`, 'danger');
+                }
             }
 
             document.querySelectorAll('[data-srv-row]').forEach((row) => {
@@ -985,14 +994,22 @@
                 btn.addEventListener('click', async () => {
                     const ids = Array.from(document.querySelectorAll('.np-srv-check:checked')).map((c) => c.value);
                     if (!ids.length) return notify('Check at least one server in the table.', 'warning');
-                    const res = await fetch(`/app/workspaces/${workspaceId}/np-monitor/action`, {
-                        method: 'POST',
-                        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
-                        body: JSON.stringify({ server_ids: ids, action: btn.dataset.action, tags }),
-                    });
-                    const body = await res.json();
-                    notify(body.message ?? 'Done.', body.ok ? 'success' : 'danger');
-                    ids.forEach(loadServer);
+                    btn.disabled = true;
+                    try {
+                        notify(`Executing bulk ${btn.dataset.action} on ${ids.length} server(s)...`, 'info');
+                        const res = await fetch(`/app/workspaces/${workspaceId}/np-monitor/action`, {
+                            method: 'POST',
+                            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+                            body: JSON.stringify({ server_ids: ids, action: btn.dataset.action, tags }),
+                        });
+                        const body = await res.json().catch(() => ({ ok: false, message: `HTTP ${res.status}` }));
+                        notify(body.message ?? `HTTP ${res.status}`, (res.ok && body.ok) ? 'success' : 'danger');
+                        ids.forEach(loadServer);
+                    } catch (err) {
+                        notify(`Bulk action failed: ${err?.message ?? 'Network error'}`, 'danger');
+                    } finally {
+                        btn.disabled = false;
+                    }
                 });
             });
 

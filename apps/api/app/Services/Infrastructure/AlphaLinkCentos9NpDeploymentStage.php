@@ -202,7 +202,12 @@ class AlphaLinkCentos9NpDeploymentStage
         $commands->exec('chmod 750 /usr/local/bin/alphalink-np-agent.py');
         $files->upload($this->npAgentUnit(), '/etc/systemd/system/alphalink-np-agent.service');
         $commands->exec('systemctl daemon-reload && systemctl enable --now alphalink-np-agent && systemctl restart alphalink-np-agent');
+        $agentCheck = $commands->exec('if systemctl is-active --quiet alphalink-np-agent && curl -sf -H '.escapeshellarg('X-AlphaLink-NP-Token: '.$token).' http://127.0.0.1:8099/api/status >/dev/null 2>&1; then printf ALPHALINK_NP_AGENT_READY; else journalctl -u alphalink-np-agent -n 10 --no-pager 2>&1; fi');
+        if (! is_string($agentCheck) || ! str_contains($agentCheck, 'ALPHALINK_NP_AGENT_READY')) {
+            throw new RuntimeException('NP Monitor Agent failed to start: '.trim((string) $agentCheck));
+        }
 
+        $commands->exec('setsebool -P httpd_can_network_connect 1 2>/dev/null || true');
         $files->upload($this->nginxMainConfig(), '/etc/nginx/nginx.conf');
         $files->upload($this->nginxMonitorConfig($monitorPort, $pmtaRelayIps), '/etc/nginx/conf.d/default.conf');
         $commands->exec('systemctl enable nginx');

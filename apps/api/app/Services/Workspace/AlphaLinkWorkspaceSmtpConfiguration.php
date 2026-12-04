@@ -451,6 +451,9 @@ class AlphaLinkWorkspaceSmtpConfiguration
             throw new RuntimeException('NP Workspace SMTP configuration upload failed.');
         }
 
+        $headerChecksContent = "/^X-AlphaLink-NP-Route:\\s*(np_smtp_[0-9]+)/ FILTER \$1:[127.0.0.1]:1028\n/^X-AlphaLink-NP-Route:\\s*(np_[a-zA-Z0-9_]+)/ FILTER \$1:\n";
+        $session->upload($headerChecksContent, '/etc/postfix/np_header_checks');
+
         $cmd = sprintf(
             "sed -i '/^%s$/,/^%s$/d' /etc/postfix/master.cf && cat %s >> /etc/postfix/master.cf && rm -f %s && postfix check && postfix reload && echo __NP_WORKSPACE_READY__",
             preg_quote($begin, '/'),

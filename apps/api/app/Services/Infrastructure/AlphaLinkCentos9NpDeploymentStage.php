@@ -164,7 +164,11 @@ class AlphaLinkCentos9NpDeploymentStage
         $files->upload($mainCf, '/etc/postfix/main.cf');
         $files->upload(implode("\n", $masterCfLines)."\n", '/etc/postfix/np_master_block.cf');
         $commands->exec("sed -i '/^# BEGIN ALPHALINK NP$/,/^# END ALPHALINK NP$/d' /etc/postfix/master.cf && cat /etc/postfix/np_master_block.cf >> /etc/postfix/master.cf && rm -f /etc/postfix/np_master_block.cf");
-        $files->upload("/^X-AlphaLink-NP-Route:\\s*(np_[a-zA-Z0-9_]+)/ FILTER \$1:\n", '/etc/postfix/np_header_checks');
+        $files->upload(
+            "/^X-AlphaLink-NP-Route:\\s*(np_smtp_[0-9]+)/ FILTER \$1:[127.0.0.1]:1028\n"
+            ."/^X-AlphaLink-NP-Route:\\s*(np_[a-zA-Z0-9_]+)/ FILTER \$1:\n",
+            '/etc/postfix/np_header_checks',
+        );
         $files->upload("/^X-AlphaLink-NP-Route:/ IGNORE\n", '/etc/postfix/np_smtp_header_checks');
         $files->upload("", '/etc/postfix/np_hold_domains');
         $commands->exec('postmap /etc/postfix/np_hold_domains');
@@ -327,6 +331,56 @@ def get_paused_domains():
                     domains.append(parts[0])
     return sorted(set(domains))
 
+def get_traffic_and_domains(items, paused):
+    log_path = "/var/log/maillog" if os.path.exists("/var/log/maillog") else "/var/log/mail.log"
+    traffic = {"in": 0, "out_sent": 0, "out_deferred": 0, "out_bounced": 0}
+    domains = {}
+
+    def ensure_dom(d):
+        if d not in domains:
+            domains[d] = {"domain": d, "active": 0, "deferred": 0, "hold": 0, "queued": 0, "sent": 0, "deferred_events": 0, "bounced": 0, "paused": d in paused}
+        return domains[d]
+
+    for d in paused:
+        ensure_dom(d)
+
+    for it in items:
+        q = it.get("queue_name", "deferred")
+        for r in it.get("recipients", []):
+            addr = str(r.get("address", ""))
+            dom = addr.split("@", 1)[1].lower() if "@" in addr else "unknown"
+            row = ensure_dom(dom)
+            row["queued"] += 1
+            if q in ("active", "deferred", "hold"):
+                row[q] += 1
+
+    if os.path.exists(log_path):
+        rc, out, _ = run_cmd(["tail", "-n", "3000", log_path])
+        in_re = re.compile(r"postfix/qmgr\[\d+\]:\s+\S+:\s+from=<")
+        out_re = re.compile(r"postfix/smtp\[\d+\]:\s+\S+:\s+to=<([^>]*)>.*?status=(\S+)")
+        for line in out.splitlines():
+            if in_re.search(line):
+                traffic["in"] += 1
+                continue
+            m = out_re.search(line)
+            if m:
+                addr = m.group(1)
+                st = m.group(2).lower()
+                dom = addr.split("@", 1)[1].lower() if "@" in addr else "unknown"
+                row = ensure_dom(dom)
+                if st == "sent":
+                    traffic["out_sent"] += 1
+                    row["sent"] += 1
+                elif st == "deferred":
+                    traffic["out_deferred"] += 1
+                    row["deferred_events"] += 1
+                elif st == "bounced":
+                    traffic["out_bounced"] += 1
+                    row["bounced"] += 1
+
+    domain_list = sorted(domains.values(), key=lambda x: (-(x["queued"]), -(x["sent"] + x["bounced"] + x["deferred_events"]), x["domain"]))
+    return traffic, domain_list[:100]
+
 def get_logs(limit=150):
     log_path = "/var/log/maillog" if os.path.exists("/var/log/maillog") else "/var/log/mail.log"
     if not os.path.exists(log_path):
@@ -375,13 +429,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             for it in items:
                 q = it.get("queue_name", "deferred")
                 counts[q] = counts.get(q, 0) + 1
+            paused = get_paused_domains()
+            traffic, domains = get_traffic_and_domains(items, set(paused))
             _, pf_state, _ = run_cmd(["systemctl", "is-active", "postfix"])
             _, dk_state, _ = run_cmd(["systemctl", "is-active", "opendkim"])
             return self._json(200, {
                 "postfix": pf_state.strip() or "unknown",
                 "opendkim": dk_state.strip() or "unknown",
                 "queues": counts,
-                "paused_domains": get_paused_domains(),
+                "traffic": traffic,
+                "domains": domains,
+                "paused_domains": paused,
             })
         if parsed.path == "/api/queues":
             return self._json(200, {"items": get_queue_items()})
@@ -422,6 +480,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if action == "delete_id" and re.match(r"^[A-Za-z0-9]+$", target):
             rc, out, err = run_cmd(["postsuper", "-d", target])
             return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or f"Deleted {target}").strip()})
+        if action == "hold_id" and re.match(r"^[A-Za-z0-9]+$", target):
+            rc, out, err = run_cmd(["postsuper", "-h", target])
+            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or f"Held {target}").strip()})
+        if action == "release_id" and re.match(r"^[A-Za-z0-9]+$", target):
+            rc, out, err = run_cmd(["postsuper", "-H", target])
+            run_cmd(["postqueue", "-f"])
+            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or f"Released {target}").strip()})
+        if action == "flush_domain" and re.match(r"^[A-Za-z0-9.-]+$", target):
+            rc, out, err = run_cmd(["postqueue", "-s", target])
+            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or f"Flushed {target}").strip()})
         if action == "pause_domain" and re.match(r"^[A-Za-z0-9.-]+$", target):
             domains = set(get_paused_domains())
             domains.add(target.lower())

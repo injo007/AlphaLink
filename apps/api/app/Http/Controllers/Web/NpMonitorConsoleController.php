@@ -91,7 +91,7 @@ class NpMonitorConsoleController extends Controller
         $data = $request->validate([
             'action' => ['required', 'string', Rule::in([
                 'flush', 'pause_all', 'resume_all', 'delete_deferred', 'delete_all',
-                'delete_id', 'pause_domain', 'resume_domain', 'restart',
+                'delete_id', 'hold_id', 'release_id', 'pause_domain', 'resume_domain', 'flush_domain', 'restart',
             ])],
             'target' => ['nullable', 'string', 'max:255'],
         ]);
@@ -154,6 +154,65 @@ class NpMonitorConsoleController extends Controller
             'ok' => true,
             'message' => sprintf('Campaign %s updated to %s.', $campaign->name, $campaign->status),
             'status' => $campaign->status,
+        ]);
+    }
+
+    public function bulkAction(Request $request, string $workspaceId, AlphaLinkNpMonitorClient $client): JsonResponse
+    {
+        $workspace = app(WorkspaceAccess::class)->find($request->user(), $workspaceId, ['owner', 'admin', 'operator']);
+
+        $data = $request->validate([
+            'server_ids' => ['required', 'array', 'min:1'],
+            'server_ids.*' => ['required', 'uuid'],
+            'action' => ['required', 'string', Rule::in(['pause', 'resume', 'flush', 'delete', 'clear', 'restart'])],
+            'tags' => ['nullable', 'array'],
+            'tags.*' => ['string', 'max:255'],
+        ]);
+
+        $servers = $workspace->managedServers()
+            ->where('is_active', true)
+            ->where('mta_engine', 'np')
+            ->whereIn('id', $data['server_ids'])
+            ->get();
+
+        $tags = array_values(array_filter(array_map('trim', (array) ($data['tags'] ?? []))));
+        $results = [];
+
+        foreach ($servers as $server) {
+            try {
+                if ($tags === []) {
+                    $mapped = match ($data['action']) {
+                        'pause' => 'pause_all',
+                        'resume' => 'resume_all',
+                        'flush' => 'flush',
+                        'delete' => 'delete_deferred',
+                        'clear' => 'delete_all',
+                        'restart' => 'restart',
+                    };
+                    $res = $client->action($server, $mapped);
+                    $results[] = ['server' => $server->name, 'ok' => true, 'message' => $res['message'] ?? 'OK'];
+                } else {
+                    foreach ($tags as $tag) {
+                        $mapped = match ($data['action']) {
+                            'pause' => 'pause_domain',
+                            'resume' => 'resume_domain',
+                            'flush' => 'flush_domain',
+                            'delete', 'clear' => 'delete_deferred',
+                            'restart' => 'restart',
+                        };
+                        $res = $client->action($server, $mapped, $tag);
+                        $results[] = ['server' => $server->name, 'target' => $tag, 'ok' => true, 'message' => $res['message'] ?? 'OK'];
+                    }
+                }
+            } catch (Throwable $exception) {
+                $results[] = ['server' => $server->name, 'ok' => false, 'message' => $exception->getMessage()];
+            }
+        }
+
+        return response()->json([
+            'ok' => collect($results)->every(fn (array $r): bool => $r['ok']),
+            'results' => $results,
+            'message' => collect($results)->map(fn (array $r): string => "{$r['server']}: {$r['message']}")->implode(' | '),
         ]);
     }
 

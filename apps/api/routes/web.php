@@ -305,6 +305,7 @@ Route::middleware(['auth', 'active', 'auth.session'])->group(function (): void {
     Route::get('/app/workspaces/{workspace}/np-monitor/servers/{server}/queues', [NpMonitorConsoleController::class, 'queues'])->whereUuid('server')->name('console.np-monitor.queues');
     Route::get('/app/workspaces/{workspace}/np-monitor/servers/{server}/logs', [NpMonitorConsoleController::class, 'logs'])->whereUuid('server')->name('console.np-monitor.logs');
     Route::post('/app/workspaces/{workspace}/np-monitor/servers/{server}/action', [NpMonitorConsoleController::class, 'action'])->whereUuid('server')->name('console.np-monitor.action');
+    Route::post('/app/workspaces/{workspace}/np-monitor/action', [NpMonitorConsoleController::class, 'bulkAction'])->name('console.np-monitor.bulk-action');
     Route::post('/app/workspaces/{workspace}/np-monitor/sends/control', [NpMonitorConsoleController::class, 'controlSend'])->name('console.np-monitor.sends.control');
     Route::get('/app/workspaces/{workspace}/pmta-scheduler', [PmtaConsoleController::class, 'scheduler'])->name('console.pmta-scheduler.index');
     Route::get('/app/workspaces/{workspace}/pmta-scheduler/data', [PmtaConsoleController::class, 'scheduledActions'])->name('console.pmta-scheduler.data');

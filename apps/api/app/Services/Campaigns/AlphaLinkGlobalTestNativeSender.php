@@ -131,7 +131,7 @@ class AlphaLinkGlobalTestNativeSender
                             : 'A selected VMTA has no valid pushed PMTA name. Configure and push it in PMTA VMTA first.',
                     ]);
                 }
-                if ($routeOption === 'smtp' && ctype_digit((string) ($choice['id'] ?? ''))) {
+                if ($routeOption === 'smtp' && $selectedServer->mta_engine !== 'np' && ctype_digit((string) ($choice['id'] ?? ''))) {
                     $routeOwnerId = $this->workspaceSmtpRouteOwnerId($workspace, $selectedServer, $choice, $virtualMtaName);
                     if ($routeOwnerId === null) {
                         throw ValidationException::withMessages(['ips' => 'The selected Workspace SMTP route is no longer active.']);
@@ -179,7 +179,9 @@ class AlphaLinkGlobalTestNativeSender
                 $routeTags = $tagCache[$routeKey];
 
                 $vmtaName = $routeOption === 'np' || $server->mta_engine === 'np'
-                    ? (trim((string) ($choice['np_transport'] ?? '')) ?: 'np_1')
+                    ? ($routeOption === 'smtp' && isset($choice['id'])
+                        ? 'np_smtp_'.$choice['id']
+                        : (trim((string) ($choice['np_transport'] ?? '')) ?: 'np_1'))
                     : (in_array($routeOption, ['ip', 'domain'], true)
                         ? $this->vmtaPlanner->ipVirtualMtaName((string) ($choice['ip'] ?? $routeTags['ip']))
                         : (string) ($choice['pmta_name'] ?? ''));

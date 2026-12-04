@@ -186,7 +186,9 @@ class WarmupSendMessageBuilder
         }
         $header = $this->setHeader($header, 'Subject', $subject);
         if ($context['route'] === 'np' || $server->mta_engine === 'np') {
-            $npRoute = trim((string) ($choice['np_transport'] ?? ''));
+            $npRoute = $context['route'] === 'smtp' && isset($choice['id'])
+                ? 'np_smtp_'.$choice['id']
+                : trim((string) ($choice['np_transport'] ?? ''));
             $header = $this->setHeader($header, 'X-AlphaLink-NP-Route', $npRoute !== '' ? $npRoute : 'np_1');
         } else {
             $header = $this->setHeader($header, 'X-virtual-MTA', $routeName);

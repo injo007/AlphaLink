@@ -170,58 +170,64 @@ class AlphaLinkWorkspaceSmtpConfiguration
                 $relayDeploymentMayBeBroken = false;
                 $report([
                     'percent' => $basePercent + (int) floor($stepSpan * 0.72),
-                    'stage' => "Server {$serverIndex}/{$totalServers} ({$serverLabel}): Installing PMTA config & reloading PMTA…",
+                    'stage' => $server->mta_engine === 'np'
+                        ? "Server {$serverIndex}/{$totalServers} ({$serverLabel}): Installing Postfix NP Workspace routes & reloading Postfix…"
+                        : "Server {$serverIndex}/{$totalServers} ({$serverLabel}): Installing PMTA config & reloading PMTA…",
                 ]);
-                $temporary = '/etc/pmta/conf/tmp_workspace_'.$user->id;
-                $configuration = '/etc/pmta/conf/workspace_'.$user->id;
-                $data = str_replace(['$', '"', '!', '___'], ['\$', '\"', '\!', '"'], $data);
-                if (! $session->upload($data, $temporary)) {
-                    throw new RuntimeException('Workspace SMTP configuration upload failed.');
-                }
-                $backup = '/etc/pmta/.workspace_'.$user->id.'-'.Str::uuid().'.bak';
-                $hadConfiguration = trim((string) $session->exec('test -f '.escapeshellarg($configuration).' && echo yes || echo no')) === 'yes';
-                if ($hadConfiguration) {
-                    $backupResult = (string) $session->exec('cp -p '.escapeshellarg($configuration).' '.escapeshellarg($backup).' && echo __WORKSPACE_CONFIG_BACKUP_READY__');
-                    if (! str_contains($backupResult, '__WORKSPACE_CONFIG_BACKUP_READY__')) {
-                        throw new RuntimeException('The existing Workspace SMTP configuration could not be backed up.');
+                if ($server->mta_engine === 'np') {
+                    $this->pushNpWorkspaceRoutes($session, $user, $configurationRoutes);
+                } else {
+                    $temporary = '/etc/pmta/conf/tmp_workspace_'.$user->id;
+                    $configuration = '/etc/pmta/conf/workspace_'.$user->id;
+                    $data = str_replace(['$', '"', '!', '___'], ['\$', '\"', '\!', '"'], $data);
+                    if (! $session->upload($data, $temporary)) {
+                        throw new RuntimeException('Workspace SMTP configuration upload failed.');
                     }
-                }
-
-                try {
-                    $installResult = (string) $session->exec('mv -f '.escapeshellarg($temporary).' '.escapeshellarg($configuration).' && echo __WORKSPACE_CONFIG_INSTALLED__');
-                    if (! str_contains($installResult, '__WORKSPACE_CONFIG_INSTALLED__')) {
-                        throw new RuntimeException('The Workspace SMTP configuration could not be installed.');
-                    }
-
-                    $finalReload = (string) $session->exec('pmta reload');
-                    if (! str_contains($finalReload, 'reloaded') && ! str_contains($finalReload, 'running')) {
-                        throw new RuntimeException($finalReload !== '' ? $finalReload : 'PMTA did not confirm the Workspace SMTP configuration reload.');
-                    }
-
-                    $routeChecks = $configurationRoutes
-                        ->map(fn (ManagedServerMta $mta): string => 'grep -Fq -- '.escapeshellarg(
-                            '<virtual-mta '.PmtaSmtpConfigBuilder::workspaceVirtualMtaName((string) $mta->ip, (int) $mta->getKey()).'>',
-                        ).' '.escapeshellarg($configuration))
-                        ->implode(' && ');
-                    $routeHealth = (string) $session->exec('set -e; '.$routeChecks.' && echo __WORKSPACE_PMTA_ROUTES_READY__');
-                    if (! str_contains($routeHealth, '__WORKSPACE_PMTA_ROUTES_READY__')) {
-                        throw new RuntimeException('The Workspace SMTP routes were not present in the reloaded PMTA configuration.');
-                    }
-                } catch (Throwable $exception) {
+                    $backup = '/etc/pmta/.workspace_'.$user->id.'-'.Str::uuid().'.bak';
+                    $hadConfiguration = trim((string) $session->exec('test -f '.escapeshellarg($configuration).' && echo yes || echo no')) === 'yes';
                     if ($hadConfiguration) {
-                        $session->exec('mv -f '.escapeshellarg($backup).' '.escapeshellarg($configuration));
-                    } else {
-                        $session->exec('rm -f '.escapeshellarg($configuration));
+                        $backupResult = (string) $session->exec('cp -p '.escapeshellarg($configuration).' '.escapeshellarg($backup).' && echo __WORKSPACE_CONFIG_BACKUP_READY__');
+                        if (! str_contains($backupResult, '__WORKSPACE_CONFIG_BACKUP_READY__')) {
+                            throw new RuntimeException('The existing Workspace SMTP configuration could not be backed up.');
+                        }
                     }
-                    $session->exec('pmta reload');
 
-                    throw $exception;
-                } finally {
-                    $session->exec('rm -f '.escapeshellarg($temporary));
-                }
+                    try {
+                        $installResult = (string) $session->exec('mv -f '.escapeshellarg($temporary).' '.escapeshellarg($configuration).' && echo __WORKSPACE_CONFIG_INSTALLED__');
+                        if (! str_contains($installResult, '__WORKSPACE_CONFIG_INSTALLED__')) {
+                            throw new RuntimeException('The Workspace SMTP configuration could not be installed.');
+                        }
 
-                if ($hadConfiguration) {
-                    $session->exec('rm -f '.escapeshellarg($backup));
+                        $finalReload = (string) $session->exec('pmta reload');
+                        if (! str_contains($finalReload, 'reloaded') && ! str_contains($finalReload, 'running')) {
+                            throw new RuntimeException($finalReload !== '' ? $finalReload : 'PMTA did not confirm the Workspace SMTP configuration reload.');
+                        }
+
+                        $routeChecks = $configurationRoutes
+                            ->map(fn (ManagedServerMta $mta): string => 'grep -Fq -- '.escapeshellarg(
+                                '<virtual-mta '.PmtaSmtpConfigBuilder::workspaceVirtualMtaName((string) $mta->ip, (int) $mta->getKey()).'>',
+                            ).' '.escapeshellarg($configuration))
+                            ->implode(' && ');
+                        $routeHealth = (string) $session->exec('set -e; '.$routeChecks.' && echo __WORKSPACE_PMTA_ROUTES_READY__');
+                        if (! str_contains($routeHealth, '__WORKSPACE_PMTA_ROUTES_READY__')) {
+                            throw new RuntimeException('The Workspace SMTP routes were not present in the reloaded PMTA configuration.');
+                        }
+                    } catch (Throwable $exception) {
+                        if ($hadConfiguration) {
+                            $session->exec('mv -f '.escapeshellarg($backup).' '.escapeshellarg($configuration));
+                        } else {
+                            $session->exec('rm -f '.escapeshellarg($configuration));
+                        }
+                        $session->exec('pmta reload');
+
+                        throw $exception;
+                    } finally {
+                        $session->exec('rm -f '.escapeshellarg($temporary));
+                    }
+
+                    if ($hadConfiguration) {
+                        $session->exec('rm -f '.escapeshellarg($backup));
+                    }
                 }
                 ManagedServerMta::query()->where('workspace_id', $workspace->id)
                     ->where('managed_server_id', $server->id)->where('user_id', $user->id)
@@ -414,6 +420,48 @@ class AlphaLinkWorkspaceSmtpConfiguration
             'dns' => $ip->dns,
             'type' => $ip->type,
         ])->all();
+    }
+
+    /** @param Collection<int, ManagedServerMta> $routes */
+    private function pushNpWorkspaceRoutes(AlphaLinkInstallerSshSession $session, User $user, Collection $routes): void
+    {
+        $begin = "# BEGIN ALPHALINK NP WORKSPACE {$user->id}";
+        $end = "# END ALPHALINK NP WORKSPACE {$user->id}";
+        $lines = [$begin];
+
+        foreach ($routes as $mta) {
+            $email = (string) $mta->username;
+            $projectName = (string) ($mta->name ?: $email);
+            $password = rtrim(strtr(base64_encode($projectName), '+/', '-_'), '=');
+            $transport = 'np_smtp_'.$mta->getKey();
+            $lines[] = "{$transport} unix -       -       n       -       -       smtp";
+            $lines[] = "  -o smtp_bind_address={$mta->ip}";
+            $lines[] = "  -o smtp_helo_name={$mta->dns}";
+            $lines[] = '  -o relayhost=[127.0.0.1]:1028';
+            $lines[] = '  -o smtp_sasl_auth_enable=yes';
+            $lines[] = "  -o smtp_sasl_password_maps=static:{$email}:{$password}";
+            $lines[] = '  -o smtp_sasl_security_options=noanonymous';
+            $lines[] = '  -o smtp_tls_security_level=may';
+            $lines[] = '  -o smtp_header_checks=regexp:/etc/postfix/np_smtp_header_checks';
+        }
+        $lines[] = $end;
+
+        $tempPath = '/etc/postfix/tmp_np_workspace_'.$user->id.'.cf';
+        if (! $session->upload(implode("\n", $lines)."\n", $tempPath)) {
+            throw new RuntimeException('NP Workspace SMTP configuration upload failed.');
+        }
+
+        $cmd = sprintf(
+            "sed -i '/^%s$/,/^%s$/d' /etc/postfix/master.cf && cat %s >> /etc/postfix/master.cf && rm -f %s && postfix check && postfix reload && echo __NP_WORKSPACE_READY__",
+            preg_quote($begin, '/'),
+            preg_quote($end, '/'),
+            escapeshellarg($tempPath),
+            escapeshellarg($tempPath),
+        );
+        $result = (string) $session->exec($cmd);
+        if (! str_contains($result, '__NP_WORKSPACE_READY__')) {
+            throw new RuntimeException('Postfix did not confirm the NP Workspace SMTP reload: '.trim($result));
+        }
     }
 
     private function renderVmta(ManagedServerMta $mta, string $projectName, int $version): string

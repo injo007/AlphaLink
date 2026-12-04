@@ -671,12 +671,22 @@
 @endsection
 
 @push('scripts')
+    @php
+        $npWorkspaceId = $workspace->getKey();
+        $npServerList = $servers->map(fn ($s) => [
+            'id' => (string) $s->getKey(),
+            'name' => $s->name,
+            'ip' => $s->ip_address,
+            'port' => $s->np_monitor_port ?? 1213,
+        ])->values()->all();
+        $npInitialSelectedId = $selectedServerId !== '' ? $selectedServerId : (string) ($servers->first()?->getKey() ?? '');
+    @endphp
     <script>
         (() => {
             const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
-            const workspaceId = @json($workspace->getKey());
-            const servers = @json($servers->map(fn ($s) => ['id' => (string) $s->getKey(), 'name' => $s->name, 'ip' => $s->ip_address, 'port' => $s->np_monitor_port ?? 1213])->values());
-            let selectedId = @json($selectedServerId !== '' ? $selectedServerId : (string) ($servers->first()?->getKey() ?? ''));
+            const workspaceId = @json($npWorkspaceId);
+            const servers = @json($npServerList);
+            let selectedId = @json($npInitialSelectedId);
             let activeTab = 'overview';
             let liveEnabled = true;
             let pollTimer = null;

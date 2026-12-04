@@ -59,7 +59,7 @@ class AlphaLinkCentos9NpDeploymentStage
         $transports = [];
         $masterCfLines = [
             "smtp      inet  n       -       n       -       -       smtpd",
-            "{$smtpPort} inet n       -       n       -       -       smtpd",
+            "0.0.0.0:{$smtpPort} inet n       -       n       -       -       smtpd",
             "  -o smtpd_recipient_restrictions=permit_mynetworks,reject_unauth_destination",
             "  -o smtpd_relay_restrictions=permit_mynetworks,reject_unauth_destination",
             "  -o header_checks=regexp:/etc/postfix/np_header_checks",
@@ -192,6 +192,10 @@ class AlphaLinkCentos9NpDeploymentStage
         }
 
         $commands->exec('systemctl enable --now postfix && systemctl restart postfix');
+        $postfixCheck = $commands->exec("if systemctl is-active --quiet postfix && ss -tln | grep -q ':{$smtpPort} '; then printf ALPHALINK_NP_POSTFIX_READY; else journalctl -u postfix -n 8 --no-pager 2>&1; fi");
+        if (! is_string($postfixCheck) || ! str_contains($postfixCheck, 'ALPHALINK_NP_POSTFIX_READY')) {
+            throw new RuntimeException('Postfix failed to bind port '.$smtpPort.' during NP setup: '.trim((string) $postfixCheck));
+        }
 
         // Deploy NP Monitor Agent daemon + Nginx reverse proxy
         $files->upload($this->npAgentScript($token), '/usr/local/bin/alphalink-np-agent.py');

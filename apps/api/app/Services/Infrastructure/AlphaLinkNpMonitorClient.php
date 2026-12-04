@@ -57,9 +57,9 @@ class AlphaLinkNpMonitorClient
         $url = sprintf('http://%s:%d%s', $server->ip_address, $port, $path);
 
         $options = ['timeout' => 12, 'connect_timeout' => 6];
-        $proxy = $this->proxySettings->guzzleProxy();
-        if ($proxy !== null) {
-            $options['proxy'] = $proxy;
+        $proxy = $server->workspace ? $this->proxySettings->forWorkspace($server->workspace) : null;
+        if (is_array($proxy) && is_string($proxy['url'] ?? null) && $proxy['url'] !== '') {
+            $options['proxy'] = $proxy['url'];
         }
 
         $client = Http::withHeaders([

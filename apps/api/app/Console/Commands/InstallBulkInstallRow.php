@@ -78,6 +78,7 @@ class InstallBulkInstallRow extends Command
                 ],
                 [
                     'pmta_version' => $payload['pmta_version'],
+                    'pmta' => (bool) ($payload['pmta'] ?? true),
                     'tracking' => $payload['tracking'],
                     'proxy' => $payload['proxy'],
                     'imap' => $payload['imap'],

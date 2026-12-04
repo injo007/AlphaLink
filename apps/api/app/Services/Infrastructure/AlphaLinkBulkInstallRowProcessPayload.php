@@ -116,6 +116,7 @@ class AlphaLinkBulkInstallRowProcessPayload
             'domain_id' => $validated['domain_id'],
             'run_id' => $validated['run_id'],
             'pmta_version' => (int) $validated['pmta_version'],
+            'pmta' => (bool) ($validated['pmta'] ?? true),
             'tracking' => (bool) $validated['tracking'],
             'proxy' => (bool) $validated['proxy'],
             'imap' => (bool) $validated['imap'],

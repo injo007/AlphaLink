@@ -250,7 +250,7 @@
                                         <div class="form-row campaign-route-controls-row">
                                             <div class="form-group col-sm-6 col-md-2">
                                                 <label for="option"><i class="fas fa-sitemap campaign-field-icon" aria-hidden="true"></i>Option:</label>
-                                                <select id="option" class="form-control selectpicker" data-size="4">
+                                                <select id="option" class="form-control selectpicker" data-size="5">
                                                     <option value="ip" selected>IP</option>
                                                     <option value="vmta">VMTA</option>
                                                     <option value="smtp">SMTP</option>

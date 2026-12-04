@@ -1778,7 +1778,7 @@
                             <div class="form-row">
                                 <div class="form-group col-sm-6 col-md-2">
                                     <label for="send-route"><i class="fas fa-sitemap campaign-field-icon" aria-hidden="true"></i>Option:</label>
-                                    <select id="send-route" name="send_setup[route_option]" class="form-control selectpicker" data-size="5" data-hide-disabled="false" required>
+                                    <select id="send-route" name="send_setup[route_option]" class="form-control selectpicker" data-size="6" data-hide-disabled="false" required>
                                         <option value="ip" @selected($setup['route_option'] === 'ip')>IP</option>
                                         <option value="vmta" @selected($setup['route_option'] === 'vmta')>VMTA</option>
                                         <option value="smtp" @selected($setup['route_option'] === 'smtp')>SMTP</option>

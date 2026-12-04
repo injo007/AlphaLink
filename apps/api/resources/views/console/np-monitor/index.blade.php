@@ -151,7 +151,7 @@
                             <th>KIND</th>
                             <th>STATUS</th>
                             <th>PROGRESS</th>
-                            <th>SCHEDULED</th>
+                            <th>UPDATED</th>
                             <th>ACTIONS</th>
                         </tr>
                     </thead>
@@ -161,8 +161,8 @@
                                 <td class="font-w600">{{ $send->name }}</td>
                                 <td><span class="badge badge-secondary text-uppercase">{{ $send->kind }}</span></td>
                                 <td><span class="badge badge-info text-uppercase" data-send-status="{{ $send->getKey() }}">{{ $send->status }}</span></td>
-                                <td>{{ (int) $send->sent_count }} / {{ (int) $send->total_recipients }}</td>
-                                <td>{{ $send->scheduled_for?->format('Y-m-d H:i') ?? '—' }}</td>
+                                <td>{{ (int) $send->send_progress }}%</td>
+                                <td>{{ $send->updated_at?->format('Y-m-d H:i') ?? '—' }}</td>
                                 <td class="d-flex gap-1">
                                     <button type="button" class="btn-command-action np-send-ctrl" data-id="{{ $send->getKey() }}" data-action="pause">PAUSE</button>
                                     <button type="button" class="btn-command-action np-send-ctrl" data-id="{{ $send->getKey() }}" data-action="resume">RESUME</button>

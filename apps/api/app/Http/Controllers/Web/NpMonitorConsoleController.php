@@ -35,7 +35,7 @@ class NpMonitorConsoleController extends Controller
             ->whereIn('status', ['running', 'queued', 'paused', 'scheduled'])
             ->latest('updated_at')
             ->limit(25)
-            ->get(['id', 'name', 'kind', 'status', 'scheduled_for', 'total_recipients', 'sent_count', 'failed_count', 'updated_at']);
+            ->get(['id', 'name', 'kind', 'status', 'send_progress', 'updated_at']);
 
         return view('console.np-monitor.index', [
             'workspace' => $workspace,
@@ -136,10 +136,7 @@ class NpMonitorConsoleController extends Controller
         } elseif ($data['action'] === 'resume') {
             $campaign->forceFill(['status' => 'running'])->saveOrFail();
         } elseif ($data['action'] === 'schedule') {
-            $campaign->forceFill([
-                'status' => 'scheduled',
-                'scheduled_for' => $data['scheduled_for'] ?? now()->addMinutes(5),
-            ])->saveOrFail();
+            $campaign->forceFill(['status' => 'scheduled'])->saveOrFail();
         }
 
         AuditEvent::query()->create([
@@ -149,7 +146,7 @@ class NpMonitorConsoleController extends Controller
             'subject_type' => 'campaign',
             'subject_id' => (string) $campaign->getKey(),
             'request_id' => $request->attributes->get('request_id'),
-            'properties' => ['status' => $campaign->status, 'scheduled_for' => $campaign->scheduled_for?->toIso8601String()],
+            'properties' => ['status' => $campaign->status],
             'occurred_at' => now(),
         ]);
 

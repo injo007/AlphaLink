@@ -58,35 +58,11 @@ class AlphaLinkCentos9NpDeploymentStage
         // Build per-IP transports and OpenDKIM tables
         $transports = [];
         $masterCfLines = [
-            "smtp      inet  n       -       n       -       -       smtpd",
+            '# BEGIN ALPHALINK NP',
             "0.0.0.0:{$smtpPort} inet n       -       n       -       -       smtpd",
-            "  -o smtpd_recipient_restrictions=permit_mynetworks,reject_unauth_destination",
-            "  -o smtpd_relay_restrictions=permit_mynetworks,reject_unauth_destination",
-            "  -o header_checks=regexp:/etc/postfix/np_header_checks",
-            "pickup    unix  n       -       n       60      1       pickup",
-            "cleanup   unix  n       -       n       -       0       cleanup",
-            "qmgr      unix  n       -       n       300     1       qmgr",
-            "tlsmgr    unix  -       -       n       1000?   1       tlsmgr",
-            "rewrite   unix  -       -       n       -       -       trivial-rewrite",
-            "bounce    unix  -       -       n       -       0       bounce",
-            "defer     unix  -       -       n       -       0       bounce",
-            "trace     unix  -       -       n       -       0       bounce",
-            "verify    unix  -       -       n       -       1       verify",
-            "flush     unix  n       -       n       1000?   0       flush",
-            "proxymap  unix  -       -       n       -       -       proxymap",
-            "proxywrite unix -       -       n       -       1       proxymap",
-            "smtp      unix  -       -       n       -       -       smtp",
-            "relay     unix  -       -       n       -       -       smtp",
-            "showq     unix  n       -       n       -       -       showq",
-            "error     unix  -       -       n       -       -       error",
-            "retry     unix  -       -       n       -       -       error",
-            "discard   unix  -       -       n       -       -       discard",
-            "local     unix  -       n       n       -       -       local",
-            "virtual   unix  -       n       n       -       -       virtual",
-            "lmtp      unix  -       -       n       -       -       lmtp",
-            "anvil     unix  -       -       n       -       1       anvil",
-            "scache    unix  -       -       n       -       1       scache",
-            "postlog   unix-dgram n  -       n       -       1       postlogd",
+            '  -o smtpd_recipient_restrictions=permit_mynetworks,reject_unauth_destination',
+            '  -o smtpd_relay_restrictions=permit_mynetworks,reject_unauth_destination',
+            '  -o header_checks=regexp:/etc/postfix/np_header_checks',
         ];
 
         $keyTable = [];
@@ -128,9 +104,8 @@ class AlphaLinkCentos9NpDeploymentStage
             }
         }
 
-        $mynetworks = implode(' ', array_unique(['127.0.0.0/8', '[::1]/128', ...$pmtaRelayIps]));
-        $mainCf = implode("\n", [
-            'compatibility_level = 3.6',
+        $mynetworks = implode(' ', array_unique(['127.0.0.0/8', ...$pmtaRelayIps]));
+        $mainCf = implode("\n", array_filter([
             "myhostname = {$primaryHostname}",
             "mydomain = {$mainDomain}",
             'myorigin = $mydomain',
@@ -154,14 +129,16 @@ class AlphaLinkCentos9NpDeploymentStage
             'minimal_backoff_time = 5m',
             'queue_run_delay = 5m',
             'message_size_limit = 26214400',
-            $enableDkim ? 'milter_default_action = accept' : '# dkim disabled',
-            $enableDkim ? 'milter_protocol = 6' : '',
-            $enableDkim ? 'smtpd_milters = inet:127.0.0.1:8891' : '',
-            $enableDkim ? 'non_smtpd_milters = inet:127.0.0.1:8891' : '',
-        ])."\n";
+            $enableDkim ? 'milter_default_action = accept' : null,
+            $enableDkim ? 'milter_protocol = 6' : null,
+            $enableDkim ? 'smtpd_milters = inet:127.0.0.1:8891' : null,
+            $enableDkim ? 'non_smtpd_milters = inet:127.0.0.1:8891' : null,
+        ], static fn (?string $line): bool => $line !== null))."\n";
 
+        $masterCfLines[] = '# END ALPHALINK NP';
         $files->upload($mainCf, '/etc/postfix/main.cf');
-        $files->upload(implode("\n", $masterCfLines)."\n", '/etc/postfix/master.cf');
+        $files->upload(implode("\n", $masterCfLines)."\n", '/etc/postfix/np_master_block.cf');
+        $commands->exec("sed -i '/^# BEGIN ALPHALINK NP$/,/^# END ALPHALINK NP$/d' /etc/postfix/master.cf && cat /etc/postfix/np_master_block.cf >> /etc/postfix/master.cf && rm -f /etc/postfix/np_master_block.cf");
         $files->upload("/^X-AlphaLink-NP-Route:\\s*(np_[a-zA-Z0-9_]+)/ FILTER \$1:\n", '/etc/postfix/np_header_checks');
         $files->upload("/^X-AlphaLink-NP-Route:/ IGNORE\n", '/etc/postfix/np_smtp_header_checks');
         $files->upload("", '/etc/postfix/np_hold_domains');
@@ -191,8 +168,7 @@ class AlphaLinkCentos9NpDeploymentStage
             $commands->exec('systemctl enable --now opendkim && systemctl restart opendkim');
         }
 
-        $commands->exec('systemctl enable --now postfix && systemctl restart postfix');
-        $postfixCheck = $commands->exec("if systemctl is-active --quiet postfix && ss -tln | grep -q ':{$smtpPort} '; then printf ALPHALINK_NP_POSTFIX_READY; else journalctl -u postfix -n 8 --no-pager 2>&1; fi");
+        $postfixCheck = $commands->exec("postfix check 2>&1; systemctl enable --now postfix 2>&1; systemctl restart postfix 2>&1; if systemctl is-active --quiet postfix && ss -tln | grep -q ':{$smtpPort} '; then printf ALPHALINK_NP_POSTFIX_READY; else echo '---'; rpm -q postfix 2>&1; ss -tln 2>&1 | head -n 10; journalctl -u postfix -n 8 --no-pager 2>&1; fi");
         if (! is_string($postfixCheck) || ! str_contains($postfixCheck, 'ALPHALINK_NP_POSTFIX_READY')) {
             throw new RuntimeException('Postfix failed to bind port '.$smtpPort.' during NP setup: '.trim((string) $postfixCheck));
         }

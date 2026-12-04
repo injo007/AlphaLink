@@ -435,13 +435,14 @@ class AlphaLinkWorkspaceSmtpConfiguration
             $password = rtrim(strtr(base64_encode($projectName), '+/', '-_'), '=');
             $transport = 'np_smtp_'.$mta->getKey();
             $lines[] = "{$transport} unix -       -       n       -       -       smtp";
-            $lines[] = "  -o smtp_bind_address={$mta->ip}";
             $lines[] = "  -o smtp_helo_name={$mta->dns}";
             $lines[] = '  -o relayhost=[127.0.0.1]:1028';
             $lines[] = '  -o smtp_sasl_auth_enable=yes';
             $lines[] = "  -o smtp_sasl_password_maps=static:{$email}:{$password}";
             $lines[] = '  -o smtp_sasl_security_options=noanonymous';
-            $lines[] = '  -o smtp_tls_security_level=may';
+            $lines[] = '  -o smtp_sasl_tls_security_options=noanonymous';
+            $lines[] = '  -o smtp_sasl_mechanism_filter=plain,login';
+            $lines[] = '  -o smtp_tls_security_level=none';
             $lines[] = '  -o smtp_header_checks=regexp:/etc/postfix/np_smtp_header_checks';
         }
         $lines[] = $end;
@@ -455,7 +456,7 @@ class AlphaLinkWorkspaceSmtpConfiguration
         $session->upload($headerChecksContent, '/etc/postfix/np_header_checks');
 
         $cmd = sprintf(
-            "sed -i '/^%s$/,/^%s$/d' /etc/postfix/master.cf && cat %s >> /etc/postfix/master.cf && rm -f %s && postfix check && postfix reload && echo __NP_WORKSPACE_READY__",
+            "(rpm -q cyrus-sasl-plain >/dev/null 2>&1 || dnf install -y cyrus-sasl-plain >/dev/null 2>&1 || true) && sed -i '/^%s$/,/^%s$/d' /etc/postfix/master.cf && cat %s >> /etc/postfix/master.cf && rm -f %s && postfix check && systemctl restart postfix && echo __NP_WORKSPACE_READY__",
             preg_quote($begin, '/'),
             preg_quote($end, '/'),
             escapeshellarg($tempPath),

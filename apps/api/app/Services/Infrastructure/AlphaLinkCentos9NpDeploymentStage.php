@@ -46,8 +46,8 @@ class AlphaLinkCentos9NpDeploymentStage
         // Stop any previous PMTA services if switching from PMTA to NP
         $commands->exec('systemctl disable --now pmta pmtahttp 2>/dev/null || true');
 
-        // Install Postfix, Python3, and Nginx first (separate from EPEL's opendkim so a missing optional package never blocks Postfix)
-        $postfixInstall = $commands->exec('dnf install -y postfix python3 nginx 2>&1; rpm -q postfix >/dev/null 2>&1 && printf ALPHALINK_POSTFIX_PKG_OK || true');
+        // Install Postfix, Cyrus SASL PLAIN/LOGIN plugins, Python3, and Nginx first
+        $postfixInstall = $commands->exec('dnf install -y postfix cyrus-sasl-plain python3 nginx 2>&1; rpm -q postfix >/dev/null 2>&1 && printf ALPHALINK_POSTFIX_PKG_OK || true');
         if (! is_string($postfixInstall) || ! str_contains($postfixInstall, 'ALPHALINK_POSTFIX_PKG_OK')) {
             throw new RuntimeException('Postfix package could not be installed during NP setup: '.trim((string) $postfixInstall));
         }
@@ -331,6 +331,36 @@ def get_paused_domains():
                     domains.append(parts[0])
     return sorted(set(domains))
 
+def get_virtual_mtas():
+    vmtas = []
+    master = "/etc/postfix/master.cf"
+    if not os.path.exists(master):
+        return vmtas
+    current = None
+    with open(master, "r", encoding="utf-8", errors="ignore") as f:
+        for raw in f:
+            line = raw.rstrip("\n")
+            if not line.strip() or line.strip().startswith("#"):
+                continue
+            if not line[0].isspace():
+                parts = line.split()
+                if parts and (parts[0].startswith("np_") or parts[0].startswith("np_smtp_")):
+                    current = {
+                        "name": parts[0],
+                        "type": "Workspace SMTP" if parts[0].startswith("np_smtp_") else "Server IP",
+                        "helo": "",
+                        "target": "127.0.0.1:1028" if parts[0].startswith("np_smtp_") else "Direct MX",
+                    }
+                    vmtas.append(current)
+                else:
+                    current = None
+            elif current is not None:
+                if "smtp_helo_name=" in line:
+                    current["helo"] = line.split("smtp_helo_name=", 1)[1].strip()
+                elif "smtp_bind_address=" in line and current["type"] == "Server IP":
+                    current["target"] = line.split("smtp_bind_address=", 1)[1].strip()
+    return vmtas
+
 def get_traffic_and_domains(items, paused):
     log_path = "/var/log/maillog" if os.path.exists("/var/log/maillog") else "/var/log/mail.log"
     traffic = {"in": 0, "out_sent": 0, "out_deferred": 0, "out_bounced": 0}
@@ -431,14 +461,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 counts[q] = counts.get(q, 0) + 1
             paused = get_paused_domains()
             traffic, domains = get_traffic_and_domains(items, set(paused))
+            vmtas = get_virtual_mtas()
             _, pf_state, _ = run_cmd(["systemctl", "is-active", "postfix"])
             _, dk_state, _ = run_cmd(["systemctl", "is-active", "opendkim"])
+            _, pf_ver, _ = run_cmd(["postconf", "-h", "mail_version"])
             return self._json(200, {
                 "postfix": pf_state.strip() or "unknown",
                 "opendkim": dk_state.strip() or "unknown",
+                "version": pf_ver.strip() or "Postfix",
                 "queues": counts,
                 "traffic": traffic,
                 "domains": domains,
+                "vmtas": vmtas,
                 "paused_domains": paused,
             })
         if parsed.path == "/api/queues":
@@ -490,6 +524,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if action == "flush_domain" and re.match(r"^[A-Za-z0-9.-]+$", target):
             rc, out, err = run_cmd(["postqueue", "-s", target])
             return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or f"Flushed {target}").strip()})
+        if action == "delete_domain" and re.match(r"^[A-Za-z0-9.-]+$", target):
+            deleted = 0
+            for it in get_queue_items():
+                qid = str(it.get("queue_id", ""))
+                if not re.match(r"^[A-Za-z0-9]+$", qid):
+                    continue
+                recips = [str(r.get("address", "")).lower() for r in it.get("recipients", [])]
+                if any(addr.endswith("@" + target.lower()) for addr in recips):
+                    rc, _, _ = run_cmd(["postsuper", "-d", qid])
+                    if rc == 0:
+                        deleted += 1
+            return self._json(200, {"ok": True, "message": f"Deleted {deleted} queued item(s) for {target}"})
         if action == "pause_domain" and re.match(r"^[A-Za-z0-9.-]+$", target):
             domains = set(get_paused_domains())
             domains.add(target.lower())

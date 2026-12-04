@@ -91,7 +91,7 @@ class NpMonitorConsoleController extends Controller
         $data = $request->validate([
             'action' => ['required', 'string', Rule::in([
                 'flush', 'pause_all', 'resume_all', 'delete_deferred', 'delete_all',
-                'delete_id', 'hold_id', 'release_id', 'pause_domain', 'resume_domain', 'flush_domain', 'restart',
+                'delete_id', 'hold_id', 'release_id', 'pause_domain', 'resume_domain', 'flush_domain', 'delete_domain', 'restart',
             ])],
             'target' => ['nullable', 'string', 'max:255'],
         ]);

@@ -716,8 +716,13 @@ class AlphaLinkCentos9InstallWorkflow
                         'managed_server_id' => $server->getKey(),
                         'managed_server_ip_id' => $ipRecord->getKey(),
                     ], [
+                        'ip' => $ipRecord->ip,
+                        'dns' => $ipRecord->dns ?: $ipRecord->ip,
+                        'ip_type' => $ipRecord->type ?: 'ipv4',
+                        'mta_type' => 'np',
                         'name' => $npResult['transports'][$ipEntry['ip']] ?? ('np_'.($idx + 1)),
                         'is_active' => true,
+                        'user_id' => $server->created_by ?? 1,
                     ]);
                 }
             }

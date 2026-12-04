@@ -85,8 +85,13 @@ class AlphaLinkReinstallCompletionWriter
                         'workspace_id' => $workspace->getKey(),
                         'managed_server_id' => $server->getKey(),
                         'managed_server_ip_id' => $ip->getKey(),
+                        'ip' => $ip->ip,
+                        'dns' => $ip->dns ?: $ip->ip,
+                        'ip_type' => $ip->type ?: 'ipv4',
+                        'mta_type' => 'np',
                         'name' => $transportName,
                         'is_active' => true,
+                        'user_id' => $actor->getKey(),
                     ]);
                 }
 

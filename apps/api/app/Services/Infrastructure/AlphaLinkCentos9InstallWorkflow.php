@@ -36,6 +36,7 @@ class AlphaLinkCentos9InstallWorkflow
         private readonly AlphaLinkBulkInstallCompletionWriter $completion,
         private readonly AlphaLinkPmtaApplicationReadiness $applicationReadiness,
         private readonly AlphaLinkPendingManualDnsPlanStore $pendingManualDnsPlans = new AlphaLinkPendingManualDnsPlanStore,
+        private readonly AlphaLinkCentos9NpDeploymentStage $npStage = new AlphaLinkCentos9NpDeploymentStage,
     ) {}
 
     /**
@@ -498,30 +499,57 @@ class AlphaLinkCentos9InstallWorkflow
         $primaryDomainReady = $domainProviderReady[$primaryDomainId] ?? false;
         $monitorDomain = (string) $primaryDomain->name;
         $subdomains = $readySubdomains($ips);
+        $usePmta = (bool) ($options['pmta'] ?? true);
         // PMTA 4.5/5.0 use the normal loopback backend behind Nginx even when
         // no provider-owned domain exists. Only PMTA 4.0 uses its direct HTTP
         // listener as the public-IP fallback.
-        $directPmtaMonitor = AlphaLinkPmtaMonitorMode::usesDirectListener($pmtaVersion, $primaryDomainReady);
+        $directPmtaMonitor = $usePmta && AlphaLinkPmtaMonitorMode::usesDirectListener($pmtaVersion, $primaryDomainReady);
 
-        $log('Setup PMTA '.$pmtaVersion);
-        $this->pmta->run(
-            $session, $session, $hostFacts, $pmtaVersion,
-            $settings['pmta_port'], $settings['pmta_admin_port'],
-            $settings['dev_ips'], $settings['production_ips'],
-            $settings['allow_all_monitor'], $options,
-            $assets['pmta_domains_override'] ?? null,
-            $settings['pmta_relay_ips'],
-            $directPmtaMonitor,
-        );
-        $log('End Setting PMTA');
+        $npResult = null;
+        if ($usePmta) {
+            $log('Setup PMTA '.$pmtaVersion);
+            $this->pmta->run(
+                $session, $session, $hostFacts, $pmtaVersion,
+                $settings['pmta_port'], $settings['pmta_admin_port'],
+                $settings['dev_ips'], $settings['production_ips'],
+                $settings['allow_all_monitor'], $options,
+                $assets['pmta_domains_override'] ?? null,
+                $settings['pmta_relay_ips'],
+                $directPmtaMonitor,
+            );
+            $log('End Setting PMTA');
 
-        $log('Setup VMTAS');
-        $this->vmtas->run(
-            $session, $session, (bool) $primaryDomain->is_our, $ips, $isps,
-            $settings['dkim_selector'], $options['dkim'], $settings['dkim_key'],
-            $assignmentPlan['pmta_signing_identities'] ?? [],
-        );
-        $log('End Setting VMTAS');
+            $log('Setup VMTAS');
+            $this->vmtas->run(
+                $session, $session, (bool) $primaryDomain->is_our, $ips, $isps,
+                $settings['dkim_selector'], $options['dkim'], $settings['dkim_key'],
+                $assignmentPlan['pmta_signing_identities'] ?? [],
+            );
+            $log('End Setting VMTAS');
+        } else {
+            $log('Setup NP (Postfix + OpenDKIM + NP Monitor)');
+            $npRows = array_map(static fn (array $ipEntry): array => [
+                'ip' => $ipEntry['ip'],
+                'interface_ip' => $ipEntry['interface_ip'] ?? null,
+                'sub' => $ipEntry['sub'],
+                'domain' => $ipEntry['domain'],
+                'ehlo_hostname' => $ipEntry['ehlo_hostname'] ?? null,
+                'dkim_selector' => $ipEntry['dkim_selector'] ?? $settings['dkim_selector'],
+                'dkim_private_key' => ($assignmentPlan['pmta_signing_identities'][$ipEntry['ehlo_hostname'] ?? '']['private_key'] ?? null) ?: $settings['dkim_key'],
+            ], $ips);
+            $npResult = $this->npStage->run(
+                $session,
+                $session,
+                $npRows,
+                $settings['pmta_port'],
+                $settings['pmta_admin_port'],
+                $settings['pmta_relay_ips'],
+                $settings['dkim_selector'],
+                $options['dkim'],
+                $settings['dkim_key'],
+            );
+            $log('End Setting NP');
+        }
 
         if ($options['imap']) {
             $log('Setup IMAP');
@@ -568,25 +596,28 @@ class AlphaLinkCentos9InstallWorkflow
             $log('The selected domain certificate was not issued; check public DNS and inbound HTTP port 80 before retrying.');
         }
         $monitorDomain = $domainCertificateReady ? $certificateDomain : null;
-        $pmtaMonitorHttps = $this->https->configurePmtaMonitor(
-            $session,
-            $session,
-            $monitorDomain,
-            $pmtaVersion,
-            $settings['pmta_admin_port'],
-            $settings['dev_ips'],
-            $settings['production_ips'],
-            $settings['allow_all_monitor'],
-            $settings['pmta_relay_ips'],
-            $directPmtaMonitor,
-        );
-        if (! $pmtaMonitorHttps) {
-            $log(sprintf(
-                'PMTA monitor HTTPS is unavailable; using the public IP HTTP endpoint http://%s:%d%s.',
-                $server->ip_address,
+        $pmtaMonitorHttps = false;
+        if ($usePmta) {
+            $pmtaMonitorHttps = $this->https->configurePmtaMonitor(
+                $session,
+                $session,
+                $monitorDomain,
+                $pmtaVersion,
                 $settings['pmta_admin_port'],
-                $directPmtaMonitor ? ' directly from PMTA' : ' through Nginx',
-            ));
+                $settings['dev_ips'],
+                $settings['production_ips'],
+                $settings['allow_all_monitor'],
+                $settings['pmta_relay_ips'],
+                $directPmtaMonitor,
+            );
+            if (! $pmtaMonitorHttps) {
+                $log(sprintf(
+                    'PMTA monitor HTTPS is unavailable; using the public IP HTTP endpoint http://%s:%d%s.',
+                    $server->ip_address,
+                    $settings['pmta_admin_port'],
+                    $directPmtaMonitor ? ' directly from PMTA' : ' through Nginx',
+                ));
+            }
         }
         $log('End Setting HTTPS for PMTA Web Monitor');
 
@@ -644,20 +675,22 @@ class AlphaLinkCentos9InstallWorkflow
         // AlphaLink starts both services but does not inspect their final state. Do not
         // persist an installed server when the selected PMTA package or either
         // service failed after the VMTA configuration restart.
-        $health = $session->exec($this->pmtaReadinessCommand(
-            $pmtaVersion,
-            $settings,
-            $pmtaMonitorHttps,
-            $monitorDomain,
-            $directPmtaMonitor,
-        ));
-        if ($health !== 'ALPHALINK_PMTA_READY') {
-            $diagnostics = AlphaLinkPmtaPostInstallReadiness::failureDetails($health);
-            throw new RuntimeException('PMTA post-install verification failed: '.$diagnostics.'.');
-        }
+        if ($usePmta) {
+            $health = $session->exec($this->pmtaReadinessCommand(
+                $pmtaVersion,
+                $settings,
+                $pmtaMonitorHttps,
+                $monitorDomain,
+                $directPmtaMonitor,
+            ));
+            if ($health !== 'ALPHALINK_PMTA_READY') {
+                $diagnostics = AlphaLinkPmtaPostInstallReadiness::failureDetails($health);
+                throw new RuntimeException('PMTA post-install verification failed: '.$diagnostics.'.');
+            }
 
-        $this->applicationReadiness->verify($workspace, $server, $settings['pmta_admin_port']);
-        $log('PMTA monitor and read-only command access verified through the configured relay proxy');
+            $this->applicationReadiness->verify($workspace, $server, $settings['pmta_admin_port']);
+            $log('PMTA monitor and read-only command access verified through the configured relay proxy');
+        }
 
         $completedTrackingHost = $assignmentPlan !== null
             ? ($trackingHttpsReady ? $trackingDomain : (string) $server->ip_address)
@@ -668,6 +701,28 @@ class AlphaLinkCentos9InstallWorkflow
         } else {
             $completedOptions = [...$options, 'https' => $options['https'] && $domainCertificateReady];
             $this->completion->finalize($workspace, $server, $primaryDomain, $ips, $pmtaVersion, $completedOptions, $selectedDomains, $pmtaMonitorHttps, $completedTrackingHost, $trackingHttpsReady);
+        }
+        if (! $usePmta && is_array($npResult)) {
+            $server->forceFill([
+                'mta_engine' => 'np',
+                'np_monitor_port' => $npResult['np_monitor_port'],
+                'np_monitor_token' => \Illuminate\Support\Facades\Crypt::encryptString($npResult['np_monitor_token']),
+            ])->saveOrFail();
+            foreach (array_values($ips) as $idx => $ipEntry) {
+                $ipRecord = $server->ips()->where('ip', $ipEntry['ip'])->first();
+                if ($ipRecord !== null) {
+                    \App\Models\ManagedServerMta::query()->updateOrCreate([
+                        'workspace_id' => $workspace->getKey(),
+                        'managed_server_id' => $server->getKey(),
+                        'managed_server_ip_id' => $ipRecord->getKey(),
+                    ], [
+                        'name' => $npResult['transports'][$ipEntry['ip']] ?? ('np_'.($idx + 1)),
+                        'is_active' => true,
+                    ]);
+                }
+            }
+        } else {
+            $server->forceFill(['mta_engine' => 'pmta'])->saveOrFail();
         }
         $publicPort = $settings['pmta_admin_port'];
         $adminUrl = PmtaPanelUrl::displayUrlForInstallation(

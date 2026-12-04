@@ -54,6 +54,7 @@ class AlphaLinkBulkInstallPayload
             'dkim' => ['required', 'boolean'],
             'dmarc' => ['required', 'boolean'],
             'https' => ['required', 'boolean'],
+            'pmta' => ['sometimes', 'boolean'],
             'clean_dns' => ['sometimes', 'boolean'],
             'multi_domain_per_ip' => ['sometimes', 'boolean'],
             'domains_per_ip' => ['sometimes', 'integer', 'min:2', 'max:33'],
@@ -158,6 +159,7 @@ class AlphaLinkBulkInstallPayload
             'dkim' => (bool) $validated['dkim'],
             'dmarc' => (bool) $validated['dmarc'],
             'https' => (bool) $validated['https'],
+            'pmta' => (bool) ($validated['pmta'] ?? true),
             'clean_dns' => (bool) ($validated['clean_dns'] ?? false),
             'multi_domain_per_ip' => $multiDomainPerIp,
         ];

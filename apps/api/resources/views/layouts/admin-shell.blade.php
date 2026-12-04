@@ -141,6 +141,7 @@
         $warmupsUrl = route('clean.console.warmups.index');
         $warmupStatisticsUrl = route('clean.console.warmups.statistics');
         $pmtaAdminUrl = route('clean.console.pmta-admin.index');
+        $npMonitorUrl = route('clean.console.np-monitor.index');
         $pmtaSchedulerUrl = route('clean.console.pmta-scheduler.index');
         $pmtaSettingsUrl = route('clean.console.pmta-settings.index');
         $pmtaVmtaUrl = route('clean.console.pmta-vmta.index');
@@ -257,6 +258,7 @@
             ['label' => 'MY SERVERS', 'icon' => 'fas fa-server', 'href' => route('clean.console.my-servers.index'), 'active' => $isMyServersPage, 'section' => 'pmta'],
             ['label' => 'MY IPS', 'icon' => 'fas fa-server', 'href' => route('clean.console.infrastructure.my-ips'), 'active' => $isMyIpsPage, 'section' => 'pmta'],
             ['label' => 'PMTA', 'icon' => 'fas fa-desktop', 'href' => $pmtaAdminUrl, 'active' => $isPmtaAdminPage, 'section' => 'pmta'],
+            ['label' => 'NP MONITOR', 'icon' => 'fas fa-shield-alt', 'href' => $npMonitorUrl, 'active' => request()->routeIs('console.np-monitor.*', 'clean.console.np-monitor.*'), 'section' => 'pmta'],
             ['label' => 'PMTA SCHEDULER', 'icon' => 'fas fa-clock', 'href' => $pmtaSchedulerUrl, 'active' => $isPmtaSchedulerPage, 'section' => 'pmta'],
             ['label' => 'PMTA SETTINGS', 'icon' => 'fas fa-cog', 'href' => $pmtaSettingsUrl, 'active' => $isPmtaSettingsPage, 'section' => 'pmta'],
             ['label' => 'PMTA VMTA', 'icon' => 'fas fa-bus', 'href' => $pmtaVmtaUrl, 'active' => $isPmtaVmtaPage, 'section' => 'pmta'],

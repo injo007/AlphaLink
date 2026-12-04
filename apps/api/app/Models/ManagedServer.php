@@ -16,13 +16,13 @@ class ManagedServer extends Model
 
     protected $fillable = [
         'workspace_id', 'name', 'provider', 'servers_provider_id', 'ip_address', 'country', 'ssh_port', 'ssh_username',
-        'expire_at', 'login_type', 'is_active', 'is_installed', 'is_locked',
+        'expire_at', 'login_type', 'is_active', 'is_installed', 'mta_engine', 'np_monitor_port', 'np_monitor_token', 'is_locked',
         'expected_host_fingerprint', 'observed_host_fingerprint', 'last_probe_at', 'install_parameters',
         'state', 'host_facts', 'idempotency_key',
         'request_fingerprint', 'created_by',
     ];
 
-    protected $hidden = ['idempotency_key', 'request_fingerprint'];
+    protected $hidden = ['idempotency_key', 'request_fingerprint', 'np_monitor_token'];
 
     protected function casts(): array
     {

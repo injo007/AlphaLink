@@ -185,7 +185,12 @@ class WarmupSendMessageBuilder
             $header = $this->setHeader($header, 'From', $this->formattedFromValue($fromValue, $fromAddress));
         }
         $header = $this->setHeader($header, 'Subject', $subject);
-        $header = $this->setHeader($header, 'X-virtual-MTA', $routeName);
+        if ($context['route'] === 'np' || $server->mta_engine === 'np') {
+            $npRoute = trim((string) ($choice['np_transport'] ?? ''));
+            $header = $this->setHeader($header, 'X-AlphaLink-NP-Route', $npRoute !== '' ? $npRoute : 'np_1');
+        } else {
+            $header = $this->setHeader($header, 'X-virtual-MTA', $routeName);
+        }
         $header = $this->setHeader($header, 'X-JOB', (string) $run->getKey());
         $envelopeFrom = trim($returnPath) === '' ? ($hasFromHeader ? $fromAddress : $fallbackEnvelopeFrom) : $this->emailAddress($returnPath);
         if (($hasFromHeader && filter_var($fromAddress, FILTER_VALIDATE_EMAIL) === false) || filter_var($envelopeFrom, FILTER_VALIDATE_EMAIL) === false) {

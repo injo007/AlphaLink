@@ -1783,6 +1783,7 @@
                                         <option value="vmta" @selected($setup['route_option'] === 'vmta')>VMTA</option>
                                         <option value="smtp" @selected($setup['route_option'] === 'smtp')>SMTP</option>
                                         <option value="domain" @selected($setup['route_option'] === 'domain')>DOMAIN</option>
+                                        <option value="np" @selected($setup['route_option'] === 'np')>NP (No-PMTA)</option>
                                         <option value="cloud_shell" @selected($setup['route_option'] === 'cloud_shell')>CS (Cloud Shell Direct)</option>
                                     </select>
                                 </div>

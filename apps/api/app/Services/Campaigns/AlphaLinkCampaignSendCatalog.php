@@ -192,7 +192,7 @@ class AlphaLinkCampaignSendCatalog
                 ])->values();
 
         $servers = $this->eligibleServers($workspace, $user, $operator)->get([
-            'id', 'name', 'ip_address', 'country', 'install_parameters',
+            'id', 'name', 'ip_address', 'country', 'install_parameters', 'mta_engine',
         ]);
 
         $redirectDomains = SendingDomain::query()
@@ -311,6 +311,31 @@ class AlphaLinkCampaignSendCatalog
                     $ip->setAttribute('name', $account['name']);
                     $ip->setAttribute('smtp_pmta_name', $account['pmta_name']);
                 }
+            });
+        } elseif ($route === 'np') {
+            $npServerIds = $servers->where('mta_engine', 'np')->pluck('id')->map('strval')->values()->all();
+            $targetServerIds = array_values(array_intersect(array_map('strval', $serverIds), $npServerIds));
+            $ips = $targetServerIds === []
+                ? collect()
+                : ManagedServerIp::query()
+                    ->where('workspace_id', $workspace->getKey())
+                    ->where('is_active', true)
+                    ->whereIn('managed_server_id', $targetServerIds)
+                    ->when($ipType !== 'all', fn (Builder $query) => $query->whereRaw('LOWER(type) = ?', [$ipType]))
+                    ->orderBy('managed_server_id')
+                    ->orderBy('id')
+                    ->get(['id', 'managed_server_id', 'sending_domain_id', 'ip', 'type', 'dns'])
+                    ->filter(fn (ManagedServerIp $ip): bool => ManagedServerIp::isPublicAddress($ip->ip))
+                    ->values();
+            $npTransportsByIpId = $ips->isEmpty()
+                ? collect()
+                : ManagedServerMta::query()
+                    ->where('workspace_id', $workspace->getKey())
+                    ->whereIn('managed_server_ip_id', $ips->pluck('id'))
+                    ->where('is_active', true)
+                    ->pluck('name', 'managed_server_ip_id');
+            $ips->each(function (ManagedServerIp $ip, int $idx) use ($npTransportsByIpId): void {
+                $ip->setAttribute('np_transport', (string) ($npTransportsByIpId->get($ip->getKey()) ?: ('np_'.($idx + 1))));
             });
         } elseif ($route === 'domain') {
             $domainChoices = collect($this->domainChoices($workspace, $user, $role, $serverIds, $ipType));
@@ -524,6 +549,7 @@ class AlphaLinkCampaignSendCatalog
                     'name' => $server->name,
                     'ip' => $server->ip_address,
                     'country' => $server->country,
+                    'mta_engine' => $server->mta_engine ?? 'pmta',
                     'pmta_panel_url' => PmtaPanelUrl::forServer($server, $pmtaAdminPort),
                     'pmta_panel_display_url' => PmtaPanelUrl::displayUrl($server, $pmtaAdminPort),
                 ];
@@ -543,6 +569,7 @@ class AlphaLinkCampaignSendCatalog
                 'name' => $ip->name ?? ($route === 'vmta' ? ($ip->username ?? null) : null),
                 'smtp_account_count' => $route === 'ip' ? (int) ($ip->smtp_account_count ?? 0) : null,
                 'smtp_pmta_name' => $route === 'ip' ? ($ip->smtp_pmta_name ?? null) : null,
+                'np_transport' => $route === 'np' ? ($ip->np_transport ?? null) : null,
                 'pmta_name' => $route === 'vmta' && $ip->virtualMta
                     ? $this->virtualMtaConfigBuilder->virtualMtaName(
                         (int) $ip->virtualMta->getKey(),

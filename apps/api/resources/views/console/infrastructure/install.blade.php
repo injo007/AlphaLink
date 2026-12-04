@@ -108,10 +108,10 @@
                                 </div>
                             </div>
                             <div class="command-trigger-group">
-                                @foreach (['tracking' => 'TRACKING', 'https' => 'HTTPS', 'proxy' => 'PROXY', 'imap' => 'IMAP', 'spf' => 'SPF', 'dkim' => 'DKIM', 'dmarc' => 'DMARC', 'clean_dns' => 'CLEAN CLOUDFLARE DNS', 'multi_domain_per_ip' => 'MULTI-DOMAIN PER IP'] as $option => $label)
+                                @foreach (['pmta' => 'PMTA', 'tracking' => 'TRACKING', 'https' => 'HTTPS', 'proxy' => 'PROXY', 'imap' => 'IMAP', 'spf' => 'SPF', 'dkim' => 'DKIM', 'dmarc' => 'DMARC', 'clean_dns' => 'CLEAN CLOUDFLARE DNS', 'multi_domain_per_ip' => 'MULTI-DOMAIN PER IP'] as $option => $label)
                                     <div class="d-inline-flex align-items-center mr-2">
                                         <label class="command-switch mr-2">
-                                            <input type="checkbox" id="{{ $option }}" @checked(in_array($option, ['tracking', 'imap', 'spf', 'dkim', 'dmarc'], true))>
+                                            <input type="checkbox" id="{{ $option }}" @checked(in_array($option, ['pmta', 'tracking', 'imap', 'spf', 'dkim', 'dmarc'], true))>
                                             <span class="command-slider"></span>
                                         </label>
                                         <label class="command-form-label mb-0" for="{{ $option }}" style="cursor: pointer; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em;">{{ $label }}</label>

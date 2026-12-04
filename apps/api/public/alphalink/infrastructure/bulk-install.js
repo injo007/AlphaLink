@@ -1,6 +1,6 @@
 import { findDuplicateSendingHostname } from './assignment-hostnames.js';
 
-const optionNames = ['tracking', 'proxy', 'imap', 'spf', 'dkim', 'dmarc', 'https', 'clean_dns', 'multi_domain_per_ip'];
+const optionNames = ['pmta', 'tracking', 'proxy', 'imap', 'spf', 'dkim', 'dmarc', 'https', 'clean_dns', 'multi_domain_per_ip'];
 
 /** Build the source-compatible request after blank domain rows are removed. */
 export function buildBulkInstallPayload({ rows, key, pmtaVersion, switches, domainsPerIp }) {

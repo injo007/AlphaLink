@@ -178,9 +178,11 @@ class AlphaLinkGlobalTestNativeSender
                 $tagCache[$routeKey] ??= $this->resolveRouteTags($workspace, $server, $routeOption, $choice, $domainFallback);
                 $routeTags = $tagCache[$routeKey];
 
-                $vmtaName = in_array($routeOption, ['ip', 'domain'], true)
-                    ? $this->vmtaPlanner->ipVirtualMtaName((string) ($choice['ip'] ?? $routeTags['ip']))
-                    : (string) ($choice['pmta_name'] ?? '');
+                $vmtaName = $routeOption === 'np' || $server->mta_engine === 'np'
+                    ? (trim((string) ($choice['np_transport'] ?? '')) ?: 'np_1')
+                    : (in_array($routeOption, ['ip', 'domain'], true)
+                        ? $this->vmtaPlanner->ipVirtualMtaName((string) ($choice['ip'] ?? $routeTags['ip']))
+                        : (string) ($choice['pmta_name'] ?? ''));
 
                 foreach ($recipients as $recipient) {
                     $idx = count($jobs);
@@ -199,7 +201,7 @@ class AlphaLinkGlobalTestNativeSender
                     $renderedBody = $this->tagRenderer->render($decodedBody, $tags, $placeholderRows, $idx, $boundaryCache);
                     $renderedReturnPath = $this->tagRenderer->render($returnPathTemplate, $tags, $placeholderRows, $idx, $boundaryCache);
 
-                    $renderedHeader = $this->headerWithVirtualMta($renderedHeader, $vmtaName);
+                    $renderedHeader = $this->headerWithVirtualMta($renderedHeader, $vmtaName, $routeOption === 'np' || $server->mta_engine === 'np');
                     $trackingDomain = $routeOption === 'domain'
                         ? (string) ($choice['tracking_host'] ?? '')
                         : (string) ($routeTags['domain'] ?? '');
@@ -438,12 +440,12 @@ class AlphaLinkGlobalTestNativeSender
         return (int) $route->user_id;
     }
 
-    private function headerWithVirtualMta(string $header, string $virtualMtaName): string
+    private function headerWithVirtualMta(string $header, string $virtualMtaName, bool $isNp = false): string
     {
         $header = str_replace(["\r\n", "\r"], "\n", $header);
-        $header = preg_replace('/^x-virtual-mta\s*:[^\n]*(?:\n[ \t][^\n]*)*/im', '', $header) ?? $header;
+        $header = preg_replace('/^(?:x-virtual-mta|x-alphalink-np-route)\s*:[^\n]*(?:\n[ \t][^\n]*)*/im', '', $header) ?? $header;
 
-        return rtrim($header, "\n")."\nX-virtual-MTA: ".$virtualMtaName;
+        return rtrim($header, "\n")."\n".($isNp ? 'X-AlphaLink-NP-Route: ' : 'X-virtual-MTA: ').$virtualMtaName;
     }
 
     private function extractHeaderEmailAddress(string $header, string $field): string

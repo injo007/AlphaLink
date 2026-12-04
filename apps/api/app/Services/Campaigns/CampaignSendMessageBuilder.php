@@ -50,7 +50,7 @@ class CampaignSendMessageBuilder
         $ipType = (string) ($setup['ip_type'] ?? '');
         $serverIds = array_values(array_map('strval', (array) ($setup['server_ids'] ?? [])));
         $selectedIds = array_values(array_map('strval', (array) ($setup['ip_ids'] ?? [])));
-        if (! in_array($route, ['ip', 'vmta', 'smtp', 'domain', 'cloud_shell'], true) || ! in_array($ipType, ['all', 'ipv4', 'ipv6'], true)) {
+        if (! in_array($route, ['ip', 'vmta', 'smtp', 'domain', 'cloud_shell', 'np'], true) || ! in_array($ipType, ['all', 'ipv4', 'ipv6'], true)) {
             throw ValidationException::withMessages(['send_setup' => 'The saved server route is no longer valid. Edit and save the campaign routing before sending.']);
         }
 
@@ -328,7 +328,12 @@ class CampaignSendMessageBuilder
             $body = $this->redirectUrlPolicy->forceSchemeForHost($body, $domain, 'https');
             $returnPath = $this->redirectUrlPolicy->forceSchemeForHost($returnPath, $domain, 'https');
         }
-        $header = $this->setHeader($header, 'X-virtual-MTA', $vmtaName);
+        if ($context['route'] === 'np' || $server->mta_engine === 'np') {
+            $npRoute = trim((string) ($choice['np_transport'] ?? ''));
+            $header = $this->setHeader($header, 'X-AlphaLink-NP-Route', $npRoute !== '' ? $npRoute : 'np_1');
+        } else {
+            $header = $this->setHeader($header, 'X-virtual-MTA', $vmtaName);
+        }
         $header = $this->setHeader($header, 'X-ENVID', $context['run']->getKey().'-'.$position);
         $header = $this->setHeader($header, 'X-JOB', (string) $context['run']->getKey());
         if ($unsubscribeUrl !== '') {

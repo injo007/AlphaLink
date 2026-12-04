@@ -254,6 +254,7 @@
                                                     <option value="ip" selected>IP</option>
                                                     <option value="vmta">VMTA</option>
                                                     <option value="smtp">SMTP</option>
+                                                    <option value="np">NP (No-PMTA)</option>
                                                     <option value="cloud_shell">CS (Cloud Shell Direct)</option>
                                                 </select>
                                                 <small id="cloud-shell-lock-hint" class="form-text text-info" role="status" hidden>Sends test emails directly through your selected Cloud Shell account (bypasses PMTA).</small>

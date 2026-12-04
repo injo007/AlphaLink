@@ -109,7 +109,7 @@ class WorkspaceGlobalTestController extends Controller
     {
         $workspace = $this->workspaceFor($request->user(), $workspace);
         $filters = $request->validate([
-            'option' => ['sometimes', 'string', Rule::in(['ip', 'vmta', 'smtp', 'cloud_shell'])],
+            'option' => ['sometimes', 'string', Rule::in(['ip', 'vmta', 'smtp', 'cloud_shell', 'np'])],
             'type' => ['sometimes', 'string', Rule::in(['all', 'ipv4', 'ipv6'])],
             'servers' => ['sometimes', 'array'],
             'servers.*' => ['required', 'uuid', 'distinct'],
@@ -163,7 +163,7 @@ class WorkspaceGlobalTestController extends Controller
             'negative' => ['nullable', 'integer', 'min:1'],
             'header' => ['required', 'string'],
             'body' => ['nullable', 'string'],
-            'option' => ['required', 'string', Rule::in(['ip', 'vmta', 'smtp'])],
+            'option' => ['required', 'string', Rule::in(['ip', 'vmta', 'smtp', 'np'])],
             'type' => ['required', 'string', Rule::in(['all', 'ipv4', 'ipv6'])],
             'servers' => ['required', 'array', 'min:1'],
             'servers.*' => ['required', 'uuid', 'distinct'],

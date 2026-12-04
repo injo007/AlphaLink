@@ -1070,7 +1070,7 @@ class WorkspaceConsoleController extends Controller
             'country' => ['sometimes', 'nullable', 'string', 'max:8'],
             'server_ids' => ['sometimes', 'array'],
             'server_ids.*' => ['required', 'uuid', 'distinct'],
-            'route' => ['sometimes', 'required', 'in:ip,vmta,smtp,domain,cloud_shell'],
+            'route' => ['sometimes', 'required', 'in:ip,vmta,smtp,domain,cloud_shell,np'],
             'ip_type' => ['sometimes', 'required', 'in:all,ipv4,ipv6'],
         ]);
 
@@ -1610,7 +1610,7 @@ class WorkspaceConsoleController extends Controller
         if (is_array($sendSetup) && is_array($revisionSetupInput)
             && (array_key_exists('route_option', $revisionSetupInput) || array_key_exists('server_ids', $revisionSetupInput))) {
             $routing = $request->validate([
-                'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
+                'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell,np'],
                 'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
                 'send_setup.server_ids' => [Rule::requiredIf(fn (): bool => $request->input('send_setup.route_option') !== 'cloud_shell'), 'array'],
                 'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],
@@ -1939,7 +1939,7 @@ class WorkspaceConsoleController extends Controller
             'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],
             'send_setup.ip_ids' => ['sometimes', 'array'],
             'send_setup.ip_ids.*' => ['required', 'distinct', $this->campaignRouteChoiceIdRule()],
-            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
+            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell,np'],
             'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
             'send_setup.send_type' => ['required', Rule::in(CampaignSendTypeCatalog::CAMPAIGN_AND_WARMUP)],
             'send_setup.from_asset_ids' => ['sometimes', 'array'],
@@ -2442,7 +2442,7 @@ class WorkspaceConsoleController extends Controller
             'mta' => $data['send_setup']['route_option'],
             'outbound_route' => $data['send_setup']['route_option'],
             'type' => $data['send_setup']['ip_type'],
-            'virtual_mtas' => in_array($data['send_setup']['route_option'], ['ip', 'vmta', 'smtp', 'domain'], true)
+            'virtual_mtas' => in_array($data['send_setup']['route_option'], ['ip', 'vmta', 'smtp', 'domain', 'np'], true)
                 ? $testRouteSnapshot
                 : [],
             'test_message_count' => count($testCases),
@@ -3506,7 +3506,7 @@ class WorkspaceConsoleController extends Controller
             'send_setup.html_asset_id' => ['nullable', 'integer', 'min:1'],
             'send_setup.order_by' => ['required', 'in:default,asc,desc,random'],
             'send_setup.start_from' => ['required', 'integer', 'min:0'],
-            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell'],
+            'send_setup.route_option' => ['required', 'in:ip,vmta,smtp,domain,cloud_shell,np'],
             'send_setup.ip_type' => ['required', 'in:all,ipv4,ipv6'],
             'send_setup.server_ids' => [Rule::requiredIf(fn (): bool => $request->input('send_setup.route_option') !== 'cloud_shell'), 'array'],
             'send_setup.server_ids.*' => ['required', 'uuid', 'distinct'],

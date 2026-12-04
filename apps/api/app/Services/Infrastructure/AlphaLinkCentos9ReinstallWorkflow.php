@@ -42,6 +42,7 @@ class AlphaLinkCentos9ReinstallWorkflow
         private readonly AlphaLinkBulkInstallDomainDnsRecordWriter $dnsWriter,
         private readonly AlphaLinkPmtaApplicationReadiness $applicationReadiness,
         private readonly AlphaLinkPendingManualDnsPlanStore $pendingManualDnsPlans = new AlphaLinkPendingManualDnsPlanStore,
+        private readonly AlphaLinkCentos9NpDeploymentStage $npStage = new AlphaLinkCentos9NpDeploymentStage,
     ) {}
 
     /**
@@ -406,6 +407,7 @@ class AlphaLinkCentos9ReinstallWorkflow
         $pmtaMonitorHttps = (bool) (($server->install_parameters['pmta_monitor_https'] ?? false));
         $domainCertificateReady = false;
         $trackingHttpsReady = false;
+        $npResult = null;
         if ($options['pmta']) {
             $log('Re Setup PMTA '.$pmtaVersion);
             $this->pmta->run(
@@ -451,6 +453,39 @@ class AlphaLinkCentos9ReinstallWorkflow
             );
             $log('End Setting VMTAS');
 
+        } else {
+            $log('Re Setup NP (Postfix + OpenDKIM + NP Monitor)');
+            $interfaceMap = is_array($hostFacts['ip_interface_map'] ?? null) ? $hostFacts['ip_interface_map'] : [];
+            $npRows = array_map(static fn (array $row): array => [
+                'ip' => $row['ip'],
+                'interface_ip' => $row['interface_ip'] ?? ($interfaceMap[$row['ip']] ?? null),
+                'sub' => $row['sub'],
+                'domain' => $row['domain'],
+                'ehlo_hostname' => $row['ehlo_hostname'] ?? null,
+                'dkim_selector' => $row['dkim_selector'] ?? $inputs['settings']['dkim_selector'],
+                'dkim_private_key' => ($assignmentPlan['pmta_signing_identities'][$row['ehlo_hostname'] ?? '']['private_key'] ?? null) ?: $inputs['settings']['dkim_key'],
+            ], $rows);
+            $existingNpToken = null;
+            if (is_string($server->np_monitor_token) && $server->np_monitor_token !== '') {
+                try {
+                    $existingNpToken = \Illuminate\Support\Facades\Crypt::decryptString($server->np_monitor_token);
+                } catch (\Throwable) {
+                    $existingNpToken = null;
+                }
+            }
+            $npResult = $this->npStage->run(
+                $session,
+                $session,
+                $npRows,
+                $inputs['settings']['pmta_port'],
+                $inputs['settings']['pmta_admin_port'],
+                $inputs['settings']['pmta_relay_ips'],
+                $inputs['settings']['dkim_selector'],
+                $options['dkim'],
+                $inputs['settings']['dkim_key'],
+                $existingNpToken,
+            );
+            $log('End Setting NP');
         }
 
         $ips = array_column($rows, 'ip');
@@ -625,6 +660,7 @@ class AlphaLinkCentos9ReinstallWorkflow
             $pmtaMonitorHttps,
             $trackingHttpsReady ? $monitorDomain : (string) $server->ip_address,
             $trackingHttpsReady,
+            $npResult,
         );
 
         $log('Ended Disconnecting From Server : '.$server->getKey());

@@ -40,7 +40,8 @@ class AlphaLinkCentos9NginxRuntimeRepair
         return 'svc_log=$(mktemp /run/alphalink-nginx-svc.XXXXXX 2>/dev/null || printf /tmp/alphalink-nginx-svc.$$); '
             .'if nginx -t >"$svc_log" 2>&1 && systemctl restart nginx >>"$svc_log" 2>&1; then '
             .'rm -f "$svc_log"; printf ALPHALINK_NGINX_SERVICE_READY; '
-            .'else svc_tail=$(tail -n 8 "$svc_log" 2>/dev/null | tr "\n" " " | sed "s/[[:space:]]\\+/ /g" | cut -c1-400); '
+            .'else journalctl -u nginx -n 6 --no-pager >>"$svc_log" 2>/dev/null || true; '
+            .'svc_tail=$(tail -n 8 "$svc_log" 2>/dev/null | tr "\n" " " | sed "s/[[:space:]]\\+/ /g" | cut -c1-400); '
             .'rm -f "$svc_log"; printf "ALPHALINK_NGINX_DIAG_SVC=%s\nALPHALINK_NGINX_SERVICE_FAILED" "$svc_tail"; fi';
     }
 

@@ -199,6 +199,7 @@ class AlphaLinkCentos9NpDeploymentStage
         $files->upload($this->npAgentUnit(), '/etc/systemd/system/alphalink-np-agent.service');
         $commands->exec('systemctl daemon-reload && systemctl enable --now alphalink-np-agent && systemctl restart alphalink-np-agent');
 
+        $files->upload($this->nginxMainConfig(), '/etc/nginx/nginx.conf');
         $files->upload($this->nginxMonitorConfig($monitorPort, $pmtaRelayIps), '/etc/nginx/conf.d/default.conf');
         $commands->exec('systemctl enable nginx');
         $svcResult = $commands->exec($this->nginxRuntimeRepair->serviceRestartCommand());
@@ -214,6 +215,24 @@ class AlphaLinkCentos9NpDeploymentStage
             'np_monitor_token' => $token,
             'transports' => $transports,
         ];
+    }
+
+    private function nginxMainConfig(): string
+    {
+        return "user nginx;\n"
+            ."worker_processes auto;\n"
+            ."error_log /var/log/nginx/error.log;\n"
+            ."pid /run/nginx.pid;\n\n"
+            ."events {\n"
+            ."    worker_connections 1024;\n"
+            ."}\n\n"
+            ."http {\n"
+            ."    include /etc/nginx/mime.types;\n"
+            ."    default_type application/octet-stream;\n"
+            ."    sendfile on;\n"
+            ."    keepalive_timeout 65;\n"
+            ."    include /etc/nginx/conf.d/*.conf;\n"
+            ."}\n";
     }
 
     /** @param list<string> $pmtaRelayIps */

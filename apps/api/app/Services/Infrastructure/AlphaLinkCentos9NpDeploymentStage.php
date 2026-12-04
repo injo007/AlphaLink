@@ -294,6 +294,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import subprocess
 import urllib.parse
 
@@ -331,6 +332,55 @@ def get_paused_domains():
                     domains.append(parts[0])
     return sorted(set(domains))
 
+def get_system_info():
+    uptime_str = "—"
+    try:
+        with open("/proc/uptime", "r", encoding="utf-8") as f:
+            secs = int(float(f.read().split()[0]))
+            days, rem = divmod(secs, 86400)
+            hrs, rem = divmod(rem, 3600)
+            mins, _ = divmod(rem, 60)
+            uptime_str = f"{days}d {hrs}h" if days > 0 else f"{hrs}h {mins}m"
+    except Exception:
+        pass
+    os_name = "Linux"
+    try:
+        with open("/etc/os-release", "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("PRETTY_NAME="):
+                    os_name = line.split("=", 1)[1].strip().strip('"')
+                    break
+    except Exception:
+        pass
+    cpu_pct = 0
+    try:
+        load1 = os.getloadavg()[0]
+        cpus = os.cpu_count() or 1
+        cpu_pct = min(100, int(round((load1 / cpus) * 100)))
+    except Exception:
+        pass
+    mem_pct = 0
+    try:
+        meminfo = {}
+        with open("/proc/meminfo", "r", encoding="utf-8") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                meminfo[k.strip()] = int(v.strip().split()[0])
+        total = meminfo.get("MemTotal", 0)
+        avail = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
+        if total > 0:
+            mem_pct = min(100, int(round(((total - avail) / total) * 100)))
+    except Exception:
+        pass
+    disk_pct = 0
+    try:
+        du = shutil.disk_usage("/")
+        if du.total > 0:
+            disk_pct = min(100, int(round((du.used / du.total) * 100)))
+    except Exception:
+        pass
+    return {"uptime": uptime_str, "os": os_name, "cpu_pct": cpu_pct, "mem_pct": mem_pct, "disk_pct": disk_pct}
+
 def get_virtual_mtas():
     vmtas = []
     master = "/etc/postfix/master.cf"
@@ -365,6 +415,7 @@ def get_traffic_and_domains(items, paused):
     log_path = "/var/log/maillog" if os.path.exists("/var/log/maillog") else "/var/log/mail.log"
     traffic = {"in": 0, "out_sent": 0, "out_deferred": 0, "out_bounced": 0}
     domains = {}
+    hourly = {f"{h:02d}:00": {"in": 0, "out": 0} for h in range(24)}
 
     def ensure_dom(d):
         if d not in domains:
@@ -388,9 +439,14 @@ def get_traffic_and_domains(items, paused):
         rc, out, _ = run_cmd(["tail", "-n", "3000", log_path])
         in_re = re.compile(r"postfix/qmgr\[\d+\]:\s+\S+:\s+from=<")
         out_re = re.compile(r"postfix/smtp\[\d+\]:\s+\S+:\s+to=<([^>]*)>.*?status=(\S+)")
+        hr_re = re.compile(r"(?:^|\s|T)(\d{2}):\d{2}:\d{2}")
         for line in out.splitlines():
+            hm = hr_re.search(line)
+            hkey = f"{hm.group(1)}:00" if hm else None
             if in_re.search(line):
                 traffic["in"] += 1
+                if hkey in hourly:
+                    hourly[hkey]["in"] += 1
                 continue
             m = out_re.search(line)
             if m:
@@ -401,6 +457,8 @@ def get_traffic_and_domains(items, paused):
                 if st == "sent":
                     traffic["out_sent"] += 1
                     row["sent"] += 1
+                    if hkey in hourly:
+                        hourly[hkey]["out"] += 1
                 elif st == "deferred":
                     traffic["out_deferred"] += 1
                     row["deferred_events"] += 1
@@ -409,7 +467,8 @@ def get_traffic_and_domains(items, paused):
                     row["bounced"] += 1
 
     domain_list = sorted(domains.values(), key=lambda x: (-(x["queued"]), -(x["sent"] + x["bounced"] + x["deferred_events"]), x["domain"]))
-    return traffic, domain_list[:100]
+    series = [{"label": k, "in": v["in"], "out": v["out"]} for k, v in hourly.items()]
+    return traffic, domain_list[:100], series
 
 def get_logs(limit=150):
     log_path = "/var/log/maillog" if os.path.exists("/var/log/maillog") else "/var/log/mail.log"
@@ -460,8 +519,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 q = it.get("queue_name", "deferred")
                 counts[q] = counts.get(q, 0) + 1
             paused = get_paused_domains()
-            traffic, domains = get_traffic_and_domains(items, set(paused))
+            traffic, domains, series = get_traffic_and_domains(items, set(paused))
             vmtas = get_virtual_mtas()
+            sysinfo = get_system_info()
             _, pf_state, _ = run_cmd(["systemctl", "is-active", "postfix"])
             _, dk_state, _ = run_cmd(["systemctl", "is-active", "opendkim"])
             _, pf_ver, _ = run_cmd(["postconf", "-h", "mail_version"])
@@ -469,8 +529,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "postfix": pf_state.strip() or "unknown",
                 "opendkim": dk_state.strip() or "unknown",
                 "version": pf_ver.strip() or "Postfix",
+                "uptime": sysinfo["uptime"],
+                "os": sysinfo["os"],
+                "resources": {"cpu_pct": sysinfo["cpu_pct"], "mem_pct": sysinfo["mem_pct"], "disk_pct": sysinfo["disk_pct"]},
                 "queues": counts,
                 "traffic": traffic,
+                "series": series,
                 "domains": domains,
                 "vmtas": vmtas,
                 "paused_domains": paused,
@@ -555,6 +619,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             run_cmd(["postfix", "reload"])
             run_cmd(["postqueue", "-f"])
             return self._json(200, {"ok": True, "message": f"Resumed delivery for {target}"})
+        if action == "reset":
+            with open(HOLD_FILE, "w", encoding="utf-8") as f:
+                f.write("")
+            run_cmd(["postmap", HOLD_FILE])
+            run_cmd(["postsuper", "-H", "ALL"])
+            run_cmd(["postfix", "reload"])
+            rc, out, err = run_cmd(["postqueue", "-f"])
+            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": "NP domain holds cleared, held queue released, and queue flushed"})
         if action == "restart":
             run_cmd(["systemctl", "restart", "opendkim"])
             rc, out, err = run_cmd(["systemctl", "restart", "postfix"])

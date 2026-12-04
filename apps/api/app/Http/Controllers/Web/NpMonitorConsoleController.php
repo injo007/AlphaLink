@@ -91,7 +91,7 @@ class NpMonitorConsoleController extends Controller
         $data = $request->validate([
             'action' => ['required', 'string', Rule::in([
                 'flush', 'pause_all', 'resume_all', 'delete_deferred', 'delete_all',
-                'delete_id', 'hold_id', 'release_id', 'pause_domain', 'resume_domain', 'flush_domain', 'delete_domain', 'restart',
+                'delete_id', 'hold_id', 'release_id', 'pause_domain', 'resume_domain', 'flush_domain', 'delete_domain', 'reset', 'restart',
             ])],
             'target' => ['nullable', 'string', 'max:255'],
         ]);
@@ -164,7 +164,7 @@ class NpMonitorConsoleController extends Controller
         $data = $request->validate([
             'server_ids' => ['required', 'array', 'min:1'],
             'server_ids.*' => ['required', 'uuid'],
-            'action' => ['required', 'string', Rule::in(['pause', 'resume', 'flush', 'delete', 'clear', 'restart'])],
+            'action' => ['required', 'string', Rule::in(['pause', 'resume', 'flush', 'delete', 'clear', 'reset', 'restart'])],
             'tags' => ['nullable', 'array'],
             'tags.*' => ['string', 'max:255'],
         ]);
@@ -187,6 +187,7 @@ class NpMonitorConsoleController extends Controller
                         'flush' => 'flush',
                         'delete' => 'delete_deferred',
                         'clear' => 'delete_all',
+                        'reset' => 'reset',
                         'restart' => 'restart',
                     };
                     $res = $client->action($server, $mapped);
@@ -197,7 +198,8 @@ class NpMonitorConsoleController extends Controller
                             'pause' => 'pause_domain',
                             'resume' => 'resume_domain',
                             'flush' => 'flush_domain',
-                            'delete', 'clear' => 'delete_deferred',
+                            'delete', 'clear' => 'delete_domain',
+                            'reset' => 'reset',
                             'restart' => 'restart',
                         };
                         $res = $client->action($server, $mapped, $tag);

@@ -1,292 +1,672 @@
 @extends('layouts.admin-shell')
 
-@section('title', 'NP Monitor (No-PMTA)')
+@section('title', 'NP Controller (No-PMTA)')
 
 @section('content')
     <style>
-        .np-admin-surface {
-            background: var(--command-os-card-bg, #ffffff);
-            border: 1px solid var(--command-os-border, rgba(99, 102, 241, 0.16));
+        .pmta-shell {
+            background: #eef2f6;
             border-radius: 12px;
-            padding: 1rem 1.25rem;
-            box-shadow: 0 4px 14px rgba(99, 102, 241, 0.04);
+            padding: 0 0 18px 0;
+            color: #1e293b;
         }
-
-        html[data-command-theme='dark'] .np-admin-surface {
-            background: rgba(15, 23, 42, 0.65);
-            border-color: rgba(139, 92, 246, 0.25);
-            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+        html[data-command-theme='dark'] .pmta-shell {
+            background: #0b1120;
+            color: #e2e8f0;
         }
-
-        .np-admin-action-bar {
+        .pmta-topbar {
+            background: linear-gradient(90deg, #16243b 0%, #1e314f 60%, #16243b 100%);
+            color: #ffffff;
+            border-radius: 12px 12px 0 0;
+            padding: 12px 18px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             flex-wrap: wrap;
             gap: 12px;
+            border-bottom: 2px solid #2b4268;
         }
-
-        .np-admin-action-group {
+        .pmta-brand {
             display: flex;
             align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
+            gap: 12px;
         }
-
-        .np-admin-action-group .btn-command-primary,
-        .np-admin-action-group .btn-command-danger,
-        .np-admin-action-group .btn-command-action {
-            height: 36px;
-            padding: 0 14px;
+        .pmta-brand-icon {
+            width: 38px;
+            height: 38px;
             border-radius: 8px;
-            font-size: 0.78rem;
-            font-weight: 700;
-            letter-spacing: 0.03em;
-            display: inline-flex;
+            background: rgba(59, 130, 246, 0.22);
+            border: 1px solid rgba(96, 165, 250, 0.45);
+            display: flex;
             align-items: center;
             justify-content: center;
-            gap: 6px;
-            margin: 0 !important;
+            font-size: 1.15rem;
+            color: #60a5fa;
         }
-
-        .np-tag-pill {
+        .pmta-ver-badge {
+            background: #dc2626;
+            color: #fff;
+            font-size: 0.7rem;
+            font-weight: 800;
+            padding: 2px 8px;
+            border-radius: 4px;
+            letter-spacing: 0.03em;
+        }
+        .pmta-top-nav {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        .pmta-top-nav button {
+            background: transparent;
+            border: 0;
+            color: #cbd5e1;
+            font-size: 0.8rem;
+            font-weight: 600;
+            padding: 7px 12px;
+            border-radius: 6px;
+            cursor: pointer;
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            background: rgba(124, 58, 237, 0.14);
-            color: #7c3aed;
-            border: 1px solid rgba(124, 58, 237, 0.28);
-            border-radius: 999px;
-            padding: 2px 10px;
-            font-size: 0.75rem;
-            font-weight: 700;
         }
-
-        .pmta-frame-card {
-            border: 1px solid #cbd5e1;
-            border-radius: 10px;
-            overflow: hidden;
+        .pmta-top-nav button:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: #fff;
+        }
+        .pmta-top-nav button.active {
+            background: #dc2626;
+            color: #fff;
+        }
+        .pmta-kpi-row {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr)) auto;
+            gap: 10px;
+            padding: 14px 16px 0 16px;
+        }
+        @media (max-width: 1200px) {
+            .pmta-kpi-row {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+        }
+        @media (max-width: 640px) {
+            .pmta-kpi-row {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+        .pmta-kpi-card {
             background: #ffffff;
-            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+            border: 1px solid #d8e0ea;
+            border-radius: 8px;
+            padding: 10px 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 2px 5px rgba(15, 23, 42, 0.04);
         }
-
-        html[data-command-theme='dark'] .pmta-frame-card {
-            border-color: rgba(139, 92, 246, 0.35);
-            background: #0f172a;
+        html[data-command-theme='dark'] .pmta-kpi-card,
+        html[data-command-theme='dark'] .pmta-panel,
+        html[data-command-theme='dark'] .pmta-subcard {
+            background: #111c33;
+            border-color: #24344d;
+            color: #e2e8f0;
         }
-
-        .pmta-frame-header {
-            background: linear-gradient(90deg, #1e293b 0%, #0f172a 100%);
+        .pmta-kpi-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1rem;
+            flex-shrink: 0;
+        }
+        .pmta-kpi-val {
+            font-size: 1.25rem;
+            font-weight: 800;
+            line-height: 1.15;
+            color: #0f172a;
+        }
+        html[data-command-theme='dark'] .pmta-kpi-val {
             color: #f8fafc;
-            padding: 10px 14px;
+        }
+        .pmta-panel {
+            background: #ffffff;
+            border: 1px solid #d8e0ea;
+            border-radius: 8px;
+            margin: 14px 16px 0 16px;
+            overflow: hidden;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+        }
+        .pmta-panel-head {
+            background: linear-gradient(90deg, #1d2d44 0%, #263b59 100%);
+            color: #fff;
+            padding: 9px 14px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             flex-wrap: wrap;
             gap: 8px;
-            border-bottom: 2px solid #7c3aed;
         }
-
-        .pmta-traffic-table {
+        .pmta-srv-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 0.78rem;
+            font-size: 0.8rem;
         }
-
-        .pmta-traffic-table th {
-            background: #f1f5f9;
+        .pmta-srv-table th {
+            background: #f4f7fa;
             color: #475569;
             font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            padding: 5px 8px;
-            border-bottom: 1px solid #e2e8f0;
-            font-size: 0.7rem;
+            padding: 7px 10px;
+            border-bottom: 1px solid #dce4ee;
+            white-space: nowrap;
         }
-
-        .pmta-traffic-table td {
-            padding: 6px 8px;
-            border-bottom: 1px solid #f1f5f9;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-            font-weight: 700;
-            font-size: 0.85rem;
+        .pmta-srv-table td {
+            padding: 7px 10px;
+            border-bottom: 1px solid #eef2f6;
+            vertical-align: middle;
         }
-
-        html[data-command-theme='dark'] .pmta-traffic-table th {
-            background: #1e293b;
+        .pmta-srv-table tbody tr {
+            cursor: pointer;
+        }
+        .pmta-srv-table tbody tr:hover {
+            background: #f8fafc;
+        }
+        .pmta-srv-table tbody tr.selected-row {
+            background: #fef2f2;
+        }
+        html[data-command-theme='dark'] .pmta-srv-table th {
+            background: #17253d;
             color: #94a3b8;
-            border-color: #334155;
+            border-color: #24344d;
         }
-
-        html[data-command-theme='dark'] .pmta-traffic-table td {
+        html[data-command-theme='dark'] .pmta-srv-table td {
             border-color: #1e293b;
         }
-
-        .np-tab-btn {
-            font-size: 0.72rem !important;
-            padding: 4px 10px !important;
-            border-radius: 6px !important;
-            font-weight: 700 !important;
+        html[data-command-theme='dark'] .pmta-srv-table tbody tr.selected-row {
+            background: rgba(220, 38, 38, 0.16);
         }
-
-        .np-tab-btn.active {
-            background: #7c3aed !important;
-            color: #fff !important;
-            border-color: #7c3aed !important;
+        .pmta-bulk-bar {
+            background: #f8fafc;
+            border-bottom: 1px solid #dce4ee;
+            padding: 8px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
         }
-
-        .np-live-dot {
+        html[data-command-theme='dark'] .pmta-bulk-bar {
+            background: #152238;
+            border-color: #24344d;
+        }
+        .pmta-btn {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            color: #1e293b;
+            border-radius: 5px;
+            padding: 4px 10px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+        }
+        .pmta-btn:hover {
+            background: #f1f5f9;
+        }
+        .pmta-btn-red {
+            background: #dc2626;
+            border-color: #dc2626;
+            color: #fff;
+        }
+        .pmta-btn-red:hover {
+            background: #b91c1c;
+            color: #fff;
+        }
+        .pmta-subtabs {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 8px 14px 0 14px;
+            border-bottom: 1px solid #dce4ee;
+            background: #f8fafc;
+        }
+        html[data-command-theme='dark'] .pmta-subtabs {
+            background: #152238;
+            border-color: #24344d;
+        }
+        .pmta-subtab {
+            border: 1px solid transparent;
+            background: transparent;
+            color: #475569;
+            font-size: 0.78rem;
+            font-weight: 700;
+            padding: 6px 12px;
+            border-radius: 6px 6px 0 0;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .pmta-subtab.active {
+            background: #dc2626;
+            color: #fff;
+        }
+        .pmta-subcard {
+            background: #ffffff;
+            border: 1px solid #dce4ee;
+            border-radius: 7px;
+            overflow: hidden;
+        }
+        .pmta-subcard-head {
+            background: linear-gradient(90deg, #1d2d44 0%, #2b4162 100%);
+            color: #fff;
+            padding: 6px 10px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .pmta-dot {
             display: inline-block;
             width: 8px;
             height: 8px;
             border-radius: 50%;
-            background: #22c55e;
-            box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+            margin-right: 5px;
         }
-
-        .np-live-dot.paused {
-            background: #94a3b8;
-            box-shadow: none;
+        .pmta-dot-on { background: #16a34a; }
+        .pmta-dot-off { background: #dc2626; }
+        .np-tag-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: #e0e7ff;
+            color: #3730a3;
+            border-radius: 999px;
+            padding: 1px 8px;
+            font-size: 0.72rem;
+            font-weight: 700;
         }
     </style>
 
-    <div class="command-os-report-page">
-        <header class="command-os-report-hero mb-4">
-            <div class="command-os-report-hero-left">
-                <div class="command-os-report-hero-icon" aria-hidden="true">
-                    <i class="fas fa-desktop"></i>
-                </div>
+    <div class="pmta-shell">
+        {{-- Top Dark Navy Bar --}}
+        <div class="pmta-topbar">
+            <div class="pmta-brand">
+                <div class="pmta-brand-icon"><i class="fas fa-envelope-open-text"></i></div>
                 <div>
-                    <div class="command-os-report-hero-eyebrow">NO-PMTA MANAGEMENT // LIVE DAEMON MONITOR</div>
-                    <h1 class="command-os-report-hero-title">NP CONTROLLER</h1>
-                    <p class="command-os-report-hero-desc">Live PowerMTA-style Postfix &amp; OpenDKIM monitor, multi-server IN/OUT/Queue telemetry, Virtual MTAs, domain pause/resume, and queue orchestration.</p>
+                    <div class="d-flex align-items-center" style="gap: 8px;">
+                        <span style="font-size: 1.05rem; font-weight: 800; letter-spacing: 0.03em;">NP CONTROLLER</span>
+                        <span class="pmta-ver-badge">POSTFIX / NO-PMTA</span>
+                    </div>
+                    <div style="font-size: 0.72rem; color: #94a3b8;">Multi-Server Postfix &amp; OpenDKIM Management &amp; Monitoring</div>
                 </div>
             </div>
-            <div class="command-os-report-hero-right">
-                <div class="command-os-report-hero-meta">
-                    <span class="command-os-report-badge">DAEMON ORCHESTRATION</span>
-                </div>
+            <div class="pmta-top-nav" id="np-top-nav">
+                <button type="button" class="active" data-nav="overview"><i class="fas fa-chart-line"></i> Dashboard</button>
+                <button type="button" data-nav="servers"><i class="fas fa-server"></i> Servers</button>
+                <button type="button" data-nav="queues"><i class="fas fa-layer-group"></i> Queues</button>
+                <button type="button" data-nav="domains"><i class="fas fa-globe"></i> Domains</button>
+                <button type="button" data-nav="vmtas"><i class="fas fa-paper-plane"></i> Virtual MTAs</button>
+                <button type="button" data-nav="jobs"><i class="fas fa-tasks"></i> Jobs</button>
+                <button type="button" data-nav="logs"><i class="fas fa-file-alt"></i> Logs</button>
             </div>
-        </header>
-
-        <div class="command-os-table-card p-4 mb-4">
-            <div class="d-flex align-items-center justify-content-between flex-wrap mb-3 pb-2 border-bottom" style="gap: 10px;">
-                <h3 style="font-size: 0.9375rem; font-weight: 700; color: var(--command-os-text, #1e293b); margin: 0; text-transform: uppercase; letter-spacing: 0.04em;">
-                    <i class="fas fa-terminal mr-1 text-purple"></i> NP Queue &amp; Daemon Controls
-                </h3>
-                <div class="d-flex align-items-center flex-wrap" style="gap: 12px;">
-                    <button id="np-live-toggle" type="button" class="btn-command-action d-inline-flex align-items-center" style="height: 32px; padding: 0 12px; gap: 6px; font-size: 0.75rem; font-weight: 700;">
-                        <span class="np-live-dot" id="np-live-dot"></span>
-                        <span id="np-live-label">LIVE (3s)</span>
-                    </button>
-                    <span style="font-size: 0.75rem; font-weight: 700; color: var(--command-os-text-muted, #64748b);">GRID:</span>
-                    @foreach ([1, 2, 3] as $cols)
-                        <label class="mb-0 d-inline-flex align-items-center" style="gap: 4px; font-size: 0.8125rem; font-weight: 600; cursor: pointer;">
-                            <input type="radio" name="np-grid" value="{{ $cols }}" @checked($cols === 2)>
-                            <span>x{{ $cols }}</span>
-                        </label>
-                    @endforeach
-                    <button id="np-refresh-all" type="button" class="btn-command-primary" style="height: 32px; padding: 0 12px; font-size: 0.75rem;">
-                        <i class="fas fa-sync-alt mr-1"></i> REFRESH
-                    </button>
-                </div>
-            </div>
-
-            @if ($servers->isEmpty())
-                <div class="alert alert-info mb-0" style="border-radius: 10px;">
-                    <strong>No NP (No-PMTA) servers installed yet.</strong>
-                    Uncheck <strong>PMTA</strong> during server Install or Reinstall to provision Postfix + OpenDKIM + NP Monitor.
-                </div>
-            @else
-                <div id="np-alert" class="alert d-none mb-3" style="border-radius: 10px;"></div>
-
-                <div class="row mb-3">
-                    <div class="col-lg-6 mb-3 mb-lg-0">
-                        <label class="command-form-label mb-2" for="np-servers-select">
-                            <i class="fas fa-server mr-1 text-purple"></i> SERVERS:
-                        </label>
-                        <select id="np-servers-select" class="form-control selectpicker" multiple data-live-search="true" data-actions-box="true" data-size="6" data-selected-text-format="count > 4" title="Select NP Servers">
-                            @foreach ($servers as $server)
-                                <option value="{{ $server->getKey() }}"
-                                        data-name="{{ $server->name }}"
-                                        data-ip="{{ $server->ip_address }}"
-                                        data-port="{{ $server->np_monitor_port ?? 1213 }}"
-                                        @selected((string) $server->getKey() === $selectedServerId || $selectedServerId === '')>
-                                    {{ $server->name }} | {{ $server->ip_address }}:{{ $server->np_monitor_port ?? 1213 }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="col-lg-6">
-                        <label class="command-form-label mb-2" for="np-tag-entry">
-                            <i class="fas fa-filter mr-1 text-purple"></i> QUEUE TARGET (DOMAINS):
-                        </label>
-                        <div class="form-control d-flex flex-wrap align-items-center" id="np-tag-box" style="min-height: 40px; height: auto; gap: .35rem; padding: .35rem .65rem; border-radius: 10px;">
-                            <div class="d-flex flex-wrap align-items-center" id="np-tags"></div>
-                            <input id="np-tag-entry" type="text" class="border-0 flex-grow-1" style="width: 0; min-width: 140px; outline: none; background: transparent; font-size: 0.8125rem;" placeholder="Type domain (e.g. gmail.com) + Enter, or leave empty for all..." autocomplete="off">
-                        </div>
-                    </div>
-                </div>
-
-                <div class="np-admin-surface mb-4">
-                    <div class="np-admin-action-bar">
-                        <span class="font-w700 d-inline-flex align-items-center" style="font-size: 0.75rem; letter-spacing: 0.05em; color: var(--command-os-text-muted, #64748b); text-transform: uppercase;">
-                            <i class="fas fa-tasks mr-1 text-purple"></i> Queue Controls
-                        </span>
-                        <div class="np-admin-action-group">
-                            <button type="button" class="btn-command-primary np-bulk-action" data-action="pause"><i class="fas fa-pause mr-1"></i> PAUSE</button>
-                            <button type="button" class="btn-command-primary np-bulk-action" data-action="resume"><i class="fas fa-play mr-1"></i> RESUME</button>
-                            <button type="button" class="btn-command-primary np-bulk-action" data-action="flush"><i class="fas fa-bolt mr-1"></i> SCHEDULE / FLUSH</button>
-                            <button type="button" class="btn-command-action np-bulk-action" data-action="delete"><i class="fas fa-trash-alt mr-1"></i> DELETE DEFERRED</button>
-                            <button type="button" class="btn-command-danger np-bulk-action" data-action="clear"><i class="fas fa-broom mr-1"></i> CLEAR ALL</button>
-                            <button type="button" class="btn-command-action np-bulk-action" data-action="restart"><i class="fas fa-redo mr-1"></i> RESTART MTA</button>
-                        </div>
-                    </div>
-                </div>
-
-                <div id="np-panels-grid" class="row"></div>
-            @endif
         </div>
 
-        <div class="command-os-table-card p-4">
-            <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
-                <h3 style="font-size: 0.9375rem; font-weight: 700; color: var(--command-os-text, #1e293b); margin: 0; text-transform: uppercase; letter-spacing: 0.04em;">
-                    <i class="fas fa-paper-plane mr-1 text-purple"></i> Active &amp; Scheduled Sends Control
-                </h3>
+        <div id="np-alert" class="alert d-none mx-3 mt-3 mb-0" style="border-radius: 8px;"></div>
+
+        {{-- KPI Summary Strip --}}
+        <div class="pmta-kpi-row">
+            <div class="pmta-kpi-card">
+                <div class="pmta-kpi-icon" style="background: #f1f5f9; color: #334155;"><i class="fas fa-server"></i></div>
+                <div>
+                    <div class="small text-muted font-w600">Servers</div>
+                    <div class="pmta-kpi-val" id="kpi-srv-total">{{ $servers->count() }}</div>
+                    <div style="font-size: 0.7rem;"><span class="text-success font-w700" id="kpi-srv-on">0 Online</span> / <span class="text-danger font-w700" id="kpi-srv-off">0 Offline</span></div>
+                </div>
             </div>
-            <div class="table-responsive">
-                <table class="table table-sm table-hover mb-0">
-                    <thead>
-                        <tr>
-                            <th>CAMPAIGN / WARMUP</th>
-                            <th>KIND</th>
-                            <th>STATUS</th>
-                            <th>PROGRESS</th>
-                            <th>UPDATED</th>
-                            <th>ACTIONS</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse ($sends as $send)
+            <div class="pmta-kpi-card">
+                <div class="pmta-kpi-icon" style="background: #dcfce7; color: #16a34a;"><i class="fas fa-envelope"></i></div>
+                <div>
+                    <div class="small text-muted font-w600">Total IN (Received)</div>
+                    <div class="pmta-kpi-val" id="kpi-in">0</div>
+                    <div style="font-size: 0.7rem;" class="text-success font-w600">Live maillog</div>
+                </div>
+            </div>
+            <div class="pmta-kpi-card">
+                <div class="pmta-kpi-icon" style="background: #dbeafe; color: #2563eb;"><i class="fas fa-paper-plane"></i></div>
+                <div>
+                    <div class="small text-muted font-w600">Total OUT (Sent)</div>
+                    <div class="pmta-kpi-val" id="kpi-out">0</div>
+                    <div style="font-size: 0.7rem;" class="text-success font-w600">Delivered</div>
+                </div>
+            </div>
+            <div class="pmta-kpi-card">
+                <div class="pmta-kpi-icon" style="background: #ede9fe; color: #7c3aed;"><i class="fas fa-layer-group"></i></div>
+                <div>
+                    <div class="small text-muted font-w600">In Queue</div>
+                    <div class="pmta-kpi-val" id="kpi-queue">0</div>
+                    <div style="font-size: 0.7rem;" class="text-warning font-w600" id="kpi-queue-def">0 Deferred</div>
+                </div>
+            </div>
+            <div class="pmta-kpi-card">
+                <div class="pmta-kpi-icon" style="background: #dcfce7; color: #16a34a;"><i class="fas fa-check-circle"></i></div>
+                <div>
+                    <div class="small text-muted font-w600">Delivery Rate</div>
+                    <div class="pmta-kpi-val" id="kpi-deliv-rate">100%</div>
+                    <div style="font-size: 0.7rem;" class="text-muted">Sent / Total</div>
+                </div>
+            </div>
+            <div class="pmta-kpi-card">
+                <div class="pmta-kpi-icon" style="background: #fee2e2; color: #dc2626;"><i class="fas fa-exclamation-triangle"></i></div>
+                <div>
+                    <div class="small text-muted font-w600">Bounce Rate</div>
+                    <div class="pmta-kpi-val" id="kpi-bnc-rate">0.00%</div>
+                    <div style="font-size: 0.7rem;" class="text-danger" id="kpi-bnc-count">0 Bounced</div>
+                </div>
+            </div>
+            <div class="pmta-kpi-card justify-content-center" style="flex-direction: column; gap: 6px;">
+                <button type="button" id="np-live-toggle" class="pmta-btn w-100 justify-content-center">
+                    <span class="pmta-dot pmta-dot-on" id="np-live-dot"></span>
+                    <span id="np-live-label">LIVE (5s)</span>
+                </button>
+                <button type="button" id="np-refresh-all" class="pmta-btn pmta-btn-red w-100 justify-content-center">
+                    <i class="fas fa-sync-alt"></i> Refresh
+                </button>
+            </div>
+        </div>
+
+        @if ($servers->isEmpty())
+            <div class="pmta-panel p-4">
+                <strong>No NP (No-PMTA) servers installed yet.</strong>
+                Uncheck <strong>PMTA</strong> during server Install or Reinstall to provision Postfix + OpenDKIM + NP Monitor.
+            </div>
+        @else
+            {{-- Servers Table + Bulk Controls --}}
+            <div class="pmta-panel" id="np-servers-panel">
+                <div class="pmta-panel-head">
+                    <div class="font-w700" style="font-size: 0.9rem;">
+                        <i class="fas fa-server mr-1"></i> Servers (<span id="srv-count-label">{{ $servers->count() }}</span>)
+                    </div>
+                    <div class="d-flex align-items-center flex-wrap" style="gap: 8px;">
+                        <input id="np-server-search" type="text" class="form-control form-control-sm" placeholder="Search server (hostname, IP, domain)..." style="width: 220px; height: 28px; font-size: 0.76rem;">
+                        <a href="{{ route('clean.console.servers.index', [], false) }}" class="pmta-btn pmta-btn-red" style="text-decoration: none;"><i class="fas fa-plus"></i> Add Server</a>
+                    </div>
+                </div>
+
+                {{-- Bulk Actions Bar (for checked servers + optional domain tags) --}}
+                <div class="pmta-bulk-bar">
+                    <div class="d-flex align-items-center flex-wrap" style="gap: 6px; flex: 1 1 280px;">
+                        <span class="small font-w700 text-muted text-uppercase"><i class="fas fa-filter mr-1"></i>Target Domains:</span>
+                        <div class="d-flex flex-wrap align-items-center bg-white border rounded px-2" style="min-height: 28px; gap: 4px; flex: 1 1 200px;">
+                            <div id="np-tags" class="d-flex flex-wrap" style="gap: 4px;"></div>
+                            <input id="np-tag-entry" type="text" class="border-0 flex-grow-1" style="outline: none; font-size: 0.75rem; min-width: 120px; background: transparent;" placeholder="Type domain + Enter (empty = all)...">
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center flex-wrap" style="gap: 5px;">
+                        <span class="small font-w700 text-muted mr-1">BULK:</span>
+                        <button type="button" class="pmta-btn np-bulk-action" data-action="pause"><i class="fas fa-pause"></i> Pause</button>
+                        <button type="button" class="pmta-btn np-bulk-action" data-action="resume"><i class="fas fa-play"></i> Resume</button>
+                        <button type="button" class="pmta-btn np-bulk-action" data-action="flush"><i class="fas fa-bolt"></i> Schedule</button>
+                        <button type="button" class="pmta-btn np-bulk-action" data-action="delete"><i class="fas fa-trash-alt"></i> Delete Def</button>
+                        <button type="button" class="pmta-btn np-bulk-action" data-action="reset"><i class="fas fa-undo"></i> Reset</button>
+                        <button type="button" class="pmta-btn pmta-btn-red np-bulk-action" data-action="clear"><i class="fas fa-broom"></i> Clear All</button>
+                        <button type="button" class="pmta-btn np-bulk-action" data-action="restart"><i class="fas fa-redo"></i> Restart</button>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="pmta-srv-table">
+                        <thead>
                             <tr>
-                                <td class="font-w600">{{ $send->name }}</td>
-                                <td><span class="badge badge-secondary text-uppercase">{{ $send->kind }}</span></td>
-                                <td><span class="badge badge-info text-uppercase" data-send-status="{{ $send->getKey() }}">{{ $send->status }}</span></td>
-                                <td>{{ (int) $send->send_progress }}%</td>
-                                <td>{{ $send->updated_at?->format('Y-m-d H:i') ?? '—' }}</td>
-                                <td class="d-flex" style="gap: 6px;">
-                                    <button type="button" class="btn-command-action np-send-ctrl" data-id="{{ $send->getKey() }}" data-action="pause">PAUSE</button>
-                                    <button type="button" class="btn-command-primary np-send-ctrl" data-id="{{ $send->getKey() }}" data-action="resume">RESUME</button>
-                                    <button type="button" class="btn-command-action np-send-ctrl" data-id="{{ $send->getKey() }}" data-action="schedule">SCHEDULE</button>
-                                </td>
+                                <th style="width: 30px;"><input type="checkbox" id="np-check-all" checked></th>
+                                <th>#</th>
+                                <th>Server / Hostname</th>
+                                <th>IP Address</th>
+                                <th>Status</th>
+                                <th>IN (Received)</th>
+                                <th>OUT (Sent)</th>
+                                <th>Queue</th>
+                                <th>Delivery %</th>
+                                <th>Bounce %</th>
+                                <th>Uptime</th>
+                                <th>Actions</th>
                             </tr>
-                        @empty
-                            <tr><td colspan="6" class="text-muted text-center">No active, paused, or scheduled sends.</td></tr>
-                        @endforelse
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody id="np-servers-tbody">
+                            @foreach ($servers as $idx => $server)
+                                <tr data-srv-row="{{ $server->getKey() }}" class="{{ ($selectedServerId === (string) $server->getKey() || ($selectedServerId === '' && $idx === 0)) ? 'selected-row' : '' }}">
+                                    <td onclick="event.stopPropagation();"><input type="checkbox" class="np-srv-check" value="{{ $server->getKey() }}" checked></td>
+                                    <td class="text-muted font-w700">{{ str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT) }}</td>
+                                    <td class="font-w700">{{ $server->name }}</td>
+                                    <td><code>{{ $server->ip_address }}</code></td>
+                                    <td data-col-status="{{ $server->getKey() }}"><span class="pmta-dot pmta-dot-off"></span>Checking...</td>
+                                    <td class="font-w700" data-col-in="{{ $server->getKey() }}">0</td>
+                                    <td class="font-w700" data-col-out="{{ $server->getKey() }}">0</td>
+                                    <td class="font-w700" data-col-q="{{ $server->getKey() }}">0</td>
+                                    <td class="text-success font-w700" data-col-deliv="{{ $server->getKey() }}">—</td>
+                                    <td class="text-danger font-w700" data-col-bnc="{{ $server->getKey() }}">—</td>
+                                    <td data-col-uptime="{{ $server->getKey() }}">—</td>
+                                    <td onclick="event.stopPropagation();">
+                                        <div class="d-flex" style="gap: 4px;">
+                                            <button type="button" class="pmta-btn" title="Pause All" data-one-act="{{ $server->getKey() }}:pause_all"><i class="fas fa-pause"></i></button>
+                                            <button type="button" class="pmta-btn" title="Resume All" data-one-act="{{ $server->getKey() }}:resume_all"><i class="fas fa-play"></i></button>
+                                            <button type="button" class="pmta-btn" title="Schedule / Flush" data-one-act="{{ $server->getKey() }}:flush"><i class="fas fa-bolt"></i></button>
+                                            <button type="button" class="pmta-btn" title="Restart MTA" data-one-act="{{ $server->getKey() }}:restart"><i class="fas fa-redo"></i></button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
             </div>
-        </div>
+
+            {{-- Selected Server Detail Panel --}}
+            <div class="pmta-panel" id="np-detail-panel">
+                <div class="p-3 d-flex align-items-center justify-content-between flex-wrap" style="gap: 10px; border-bottom: 1px solid #dce4ee;">
+                    <div class="d-flex align-items-center" style="gap: 10px;">
+                        <i class="fas fa-server fa-lg text-secondary"></i>
+                        <div>
+                            <div class="d-flex align-items-center" style="gap: 8px;">
+                                <span id="det-name" style="font-size: 1.05rem; font-weight: 800;">—</span>
+                                <span id="det-badge" class="badge badge-secondary">Checking...</span>
+                                <span id="det-dkim" class="badge badge-secondary">DKIM: —</span>
+                            </div>
+                            <div id="det-sub" class="small text-muted">IP: — | Postfix — | OS: —</div>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center flex-wrap" style="gap: 6px;">
+                        <button type="button" class="pmta-btn np-det-action" data-action="pause_all"><i class="fas fa-pause"></i> Pause</button>
+                        <button type="button" class="pmta-btn np-det-action" data-action="resume_all"><i class="fas fa-play"></i> Resume</button>
+                        <button type="button" class="pmta-btn np-det-action" data-action="flush"><i class="fas fa-bolt"></i> Schedule / Flush</button>
+                        <button type="button" class="pmta-btn np-det-action" data-action="delete_deferred"><i class="fas fa-trash-alt"></i> Delete Deferred</button>
+                        <button type="button" class="pmta-btn np-det-action" data-action="reset"><i class="fas fa-undo"></i> Reset</button>
+                        <button type="button" class="pmta-btn pmta-btn-red np-det-action" data-action="delete_all"><i class="fas fa-broom"></i> Clear All</button>
+                        <button type="button" class="pmta-btn np-det-action" data-action="restart"><i class="fas fa-redo"></i> Restart MTA</button>
+                    </div>
+                </div>
+
+                <div class="pmta-subtabs" id="np-subtabs">
+                    <button type="button" class="pmta-subtab active" data-tab="overview"><i class="fas fa-chart-bar"></i> Overview</button>
+                    <button type="button" class="pmta-subtab" data-tab="queues"><i class="fas fa-layer-group"></i> Queues</button>
+                    <button type="button" class="pmta-subtab" data-tab="domains"><i class="fas fa-globe"></i> Domains</button>
+                    <button type="button" class="pmta-subtab" data-tab="vmtas"><i class="fas fa-paper-plane"></i> Virtual MTAs</button>
+                    <button type="button" class="pmta-subtab" data-tab="jobs"><i class="fas fa-tasks"></i> Jobs</button>
+                    <button type="button" class="pmta-subtab" data-tab="logs"><i class="fas fa-file-alt"></i> Logs</button>
+                </div>
+
+                <div class="p-3">
+                    {{-- TAB: OVERVIEW --}}
+                    <div data-pane="overview">
+                        <div class="row mb-3">
+                            <div class="col-lg-3 mb-3 mb-lg-0">
+                                <div class="pmta-subcard h-100">
+                                    <div class="pmta-subcard-head"><span><i class="fas fa-exchange-alt mr-1"></i> Traffic Totals</span></div>
+                                    <table class="table table-sm mb-0" style="font-size: 0.78rem;">
+                                        <thead><tr><th>Metric</th><th class="text-right">IN</th><th class="text-right">OUT</th></tr></thead>
+                                        <tbody>
+                                            <tr><td>Total</td><td class="text-right text-primary font-w700" id="ov-in">0</td><td class="text-right text-success font-w700" id="ov-out">0</td></tr>
+                                            <tr><td>Deferred</td><td class="text-right text-muted">—</td><td class="text-right text-warning font-w700" id="ov-def">0</td></tr>
+                                            <tr><td>Bounced</td><td class="text-right text-muted">—</td><td class="text-right text-danger font-w700" id="ov-bnc">0</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <div class="col-lg-6 mb-3 mb-lg-0">
+                                <div class="pmta-subcard h-100">
+                                    <div class="pmta-subcard-head">
+                                        <span><i class="fas fa-wave-square mr-1"></i> Traffic (IN / OUT)</span>
+                                        <span style="font-size: 0.68rem;"><span style="color:#60a5fa;">● IN</span> &nbsp; <span style="color:#4ade80;">● OUT</span></span>
+                                    </div>
+                                    <div class="p-2" id="ov-chart-wrap" style="height: 145px;">
+                                        <svg id="ov-chart" viewBox="0 0 600 120" style="width:100%; height:100%;"></svg>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-3">
+                                <div class="pmta-subcard h-100">
+                                    <div class="pmta-subcard-head"><span><i class="fas fa-inbox mr-1"></i> Queue Totals</span></div>
+                                    <table class="table table-sm mb-0" style="font-size: 0.78rem;">
+                                        <tbody>
+                                            <tr><td>Active</td><td class="text-right font-w700 text-primary" id="ov-q-active">0</td></tr>
+                                            <tr><td>Deferred</td><td class="text-right font-w700 text-warning" id="ov-q-def">0</td></tr>
+                                            <tr><td>On Hold</td><td class="text-right font-w700 text-danger" id="ov-q-hold">0</td></tr>
+                                            <tr><td class="font-w700">Total Queued</td><td class="text-right font-w700" id="ov-q-total">0</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-lg-3 mb-3 mb-lg-0">
+                                <div class="pmta-subcard h-100">
+                                    <div class="pmta-subcard-head"><span><i class="fas fa-plug mr-1"></i> Active Listeners</span></div>
+                                    <table class="table table-sm mb-0" style="font-size: 0.78rem;">
+                                        <tbody>
+                                            <tr><td>Postfix SMTP (:1212)</td><td class="text-right font-w700" id="ov-svc-pf">—</td></tr>
+                                            <tr><td>OpenDKIM (:8891)</td><td class="text-right font-w700" id="ov-svc-dk">—</td></tr>
+                                            <tr><td>Paused Domains</td><td class="text-right font-w700 text-danger" id="ov-paused-cnt">0</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <div class="col-lg-3 mb-3 mb-lg-0">
+                                <div class="pmta-subcard h-100">
+                                    <div class="pmta-subcard-head"><span><i class="fas fa-globe mr-1"></i> Top Domains</span></div>
+                                    <table class="table table-sm mb-0" style="font-size: 0.76rem;">
+                                        <thead><tr><th>Domain</th><th class="text-right">Q</th><th class="text-right">Sent</th></tr></thead>
+                                        <tbody id="ov-top-domains"><tr><td colspan="3" class="text-muted text-center">No data</td></tr></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <div class="col-lg-3 mb-3 mb-lg-0">
+                                <div class="pmta-subcard h-100">
+                                    <div class="pmta-subcard-head"><span><i class="fas fa-microchip mr-1"></i> Server Resources</span></div>
+                                    <div class="p-2" style="font-size: 0.78rem;">
+                                        <div class="d-flex justify-content-between"><span>CPU</span><span id="ov-cpu" class="font-w700">0%</span></div>
+                                        <div class="progress mb-2" style="height: 6px;"><div id="ov-cpu-bar" class="progress-bar bg-success" style="width: 0%;"></div></div>
+                                        <div class="d-flex justify-content-between"><span>Memory</span><span id="ov-mem" class="font-w700">0%</span></div>
+                                        <div class="progress mb-2" style="height: 6px;"><div id="ov-mem-bar" class="progress-bar bg-primary" style="width: 0%;"></div></div>
+                                        <div class="d-flex justify-content-between"><span>Disk (/)</span><span id="ov-disk" class="font-w700">0%</span></div>
+                                        <div class="progress" style="height: 6px;"><div id="ov-disk-bar" class="progress-bar bg-info" style="width: 0%;"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-3">
+                                <div class="pmta-subcard h-100">
+                                    <div class="pmta-subcard-head"><span><i class="fas fa-clipboard-check mr-1"></i> Delivery Statistics</span></div>
+                                    <table class="table table-sm mb-0" style="font-size: 0.78rem;">
+                                        <tbody>
+                                            <tr><td><i class="fas fa-check-circle text-success mr-1"></i>Delivered</td><td class="text-right font-w700 text-success" id="ov-st-deliv">0</td></tr>
+                                            <tr><td><i class="fas fa-times-circle text-danger mr-1"></i>Bounced</td><td class="text-right font-w700 text-danger" id="ov-st-bnc">0</td></tr>
+                                            <tr><td><i class="fas fa-clock text-warning mr-1"></i>Deferred</td><td class="text-right font-w700 text-warning" id="ov-st-def">0</td></tr>
+                                            <tr><td><i class="fas fa-pause-circle text-secondary mr-1"></i>Held</td><td class="text-right font-w700" id="ov-st-hold">0</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- TAB: QUEUES --}}
+                    <div data-pane="queues" class="d-none">
+                        <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                            <table class="table table-sm table-hover mb-0" style="font-size: 0.8rem;">
+                                <thead><tr><th>Queue ID</th><th>Queue</th><th>Recipient(s)</th><th>Actions</th></tr></thead>
+                                <tbody id="tab-queues-body"><tr><td colspan="4" class="text-muted text-center">Loading...</td></tr></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {{-- TAB: DOMAINS --}}
+                    <div data-pane="domains" class="d-none">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <input id="tab-dom-filter" type="text" class="form-control form-control-sm" placeholder="Filter domain..." style="width: 220px;">
+                        </div>
+                        <div class="table-responsive" style="max-height: 340px; overflow-y: auto;">
+                            <table class="table table-sm table-hover mb-0" style="font-size: 0.8rem;">
+                                <thead><tr><th>Domain</th><th>Status</th><th>Queued</th><th>Sent</th><th>Deferred</th><th>Bounced</th><th>Actions</th></tr></thead>
+                                <tbody id="tab-domains-body"><tr><td colspan="7" class="text-muted text-center">Loading...</td></tr></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {{-- TAB: VIRTUAL MTAs --}}
+                    <div data-pane="vmtas" class="d-none">
+                        <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                            <table class="table table-sm table-hover mb-0" style="font-size: 0.8rem;">
+                                <thead><tr><th>VMTA / Route</th><th>Type</th><th>HELO</th><th>Target / Bind IP</th></tr></thead>
+                                <tbody id="tab-vmtas-body"><tr><td colspan="4" class="text-muted text-center">Loading...</td></tr></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {{-- TAB: JOBS --}}
+                    <div data-pane="jobs" class="d-none">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover mb-0" style="font-size: 0.8rem;">
+                                <thead><tr><th>Campaign / Warmup</th><th>Kind</th><th>Status</th><th>Progress</th><th>Updated</th><th>Actions</th></tr></thead>
+                                <tbody>
+                                    @forelse ($sends as $send)
+                                        <tr>
+                                            <td class="font-w600">{{ $send->name }}</td>
+                                            <td><span class="badge badge-secondary text-uppercase">{{ $send->kind }}</span></td>
+                                            <td><span class="badge badge-info text-uppercase" data-send-status="{{ $send->getKey() }}">{{ $send->status }}</span></td>
+                                            <td>{{ (int) $send->send_progress }}%</td>
+                                            <td>{{ $send->updated_at?->format('Y-m-d H:i') ?? '—' }}</td>
+                                            <td class="d-flex" style="gap: 4px;">
+                                                <button type="button" class="pmta-btn np-send-ctrl" data-id="{{ $send->getKey() }}" data-action="pause">Pause</button>
+                                                <button type="button" class="pmta-btn pmta-btn-red np-send-ctrl" data-id="{{ $send->getKey() }}" data-action="resume">Resume</button>
+                                                <button type="button" class="pmta-btn np-send-ctrl" data-id="{{ $send->getKey() }}" data-action="schedule">Schedule</button>
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr><td colspan="6" class="text-muted text-center">No active, paused, or scheduled sends.</td></tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {{-- TAB: LOGS --}}
+                    <div data-pane="logs" class="d-none">
+                        <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                            <table class="table table-sm table-hover mb-0" style="font-size: 0.78rem;">
+                                <thead><tr><th>Time</th><th>Status</th><th>Recipient</th><th>Relay</th><th>Message</th></tr></thead>
+                                <tbody id="tab-logs-body"><tr><td colspan="5" class="text-muted text-center">Loading...</td></tr></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
     </div>
 @endsection
 
@@ -295,24 +675,21 @@
         (() => {
             const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
             const workspaceId = @json($workspace->getKey());
-            const serverSelect = document.querySelector('#np-servers-select');
-            const gridEl = document.querySelector('#np-panels-grid');
-            const alertBox = document.querySelector('#np-alert');
-            const tagEntry = document.querySelector('#np-tag-entry');
-            const tagsBox = document.querySelector('#np-tags');
-            const liveToggle = document.querySelector('#np-live-toggle');
-            const liveDot = document.querySelector('#np-live-dot');
-            const liveLabel = document.querySelector('#np-live-label');
-            const tags = [];
-            const activeTabs = {};
-            const domainFilter = {};
-            let gridCols = 2;
+            const servers = @json($servers->map(fn ($s) => ['id' => (string) $s->getKey(), 'name' => $s->name, 'ip' => $s->ip_address, 'port' => $s->np_monitor_port ?? 1213])->values());
+            let selectedId = @json($selectedServerId !== '' ? $selectedServerId : (string) ($servers->first()?->getKey() ?? ''));
+            let activeTab = 'overview';
             let liveEnabled = true;
             let pollTimer = null;
+            const cache = {};
+            const tags = [];
+
+            const alertBox = document.querySelector('#np-alert');
+            const tagsBox = document.querySelector('#np-tags');
+            const tagEntry = document.querySelector('#np-tag-entry');
 
             function notify(msg, type = 'info') {
                 if (!alertBox) return;
-                alertBox.className = `alert alert-${type} mb-3`;
+                alertBox.className = `alert alert-${type} mx-3 mt-3 mb-0`;
                 alertBox.textContent = msg;
             }
 
@@ -323,12 +700,10 @@
                         <button type="button" class="border-0 bg-transparent p-0 text-danger font-w700" data-rm-tag="${i}" style="cursor:pointer;">&times;</button>
                     </span>
                 `).join('');
-                tagsBox.querySelectorAll('[data-rm-tag]').forEach((btn) => {
-                    btn.addEventListener('click', () => {
-                        tags.splice(Number(btn.dataset.rmTag), 1);
-                        renderTags();
-                    });
-                });
+                tagsBox.querySelectorAll('[data-rm-tag]').forEach((b) => b.addEventListener('click', () => {
+                    tags.splice(Number(b.dataset.rmTag), 1);
+                    renderTags();
+                }));
             }
 
             tagEntry?.addEventListener('keydown', (e) => {
@@ -343,142 +718,220 @@
                 }
             });
 
-            function selectedServers() {
-                if (!serverSelect) return [];
-                return Array.from(serverSelect.selectedOptions).map((opt) => ({
-                    id: opt.value,
-                    name: opt.dataset.name,
-                    ip: opt.dataset.ip,
-                    port: opt.dataset.port,
-                }));
-            }
-
-            function colClass() {
-                return gridCols === 1 ? 'col-12 mb-4' : (gridCols === 3 ? 'col-xl-4 col-lg-6 mb-4' : 'col-lg-6 mb-4');
-            }
-
-            function switchTab(sid, tab) {
-                activeTabs[sid] = tab;
-                gridEl?.querySelectorAll(`[data-tab-btn="${sid}"]`).forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-                ['domains', 'vmtas', 'queues', 'logs'].forEach((t) => {
-                    gridEl?.querySelector(`[data-tab-pane="${sid}:${t}"]`)?.classList.toggle('d-none', t !== tab);
+            function setTab(tab) {
+                activeTab = tab;
+                document.querySelectorAll('#np-subtabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+                document.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('d-none', p.dataset.pane !== tab));
+                document.querySelectorAll('#np-top-nav [data-nav]').forEach((b) => {
+                    const m = b.dataset.nav === 'dashboard' ? 'overview' : b.dataset.nav;
+                    b.classList.toggle('active', m === tab);
                 });
             }
 
-            function renderPanels() {
-                if (!gridEl) return;
-                const list = selectedServers();
-                if (!list.length) {
-                    gridEl.innerHTML = '<div class="col-12"><div class="np-admin-surface text-muted text-center">Select one or more NP servers above to open their live monitor.</div></div>';
+            document.querySelectorAll('#np-subtabs [data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+            document.querySelectorAll('#np-top-nav [data-nav]').forEach((b) => b.addEventListener('click', () => {
+                const n = b.dataset.nav;
+                if (n === 'servers') {
+                    document.querySelector('#np-servers-panel')?.scrollIntoView({ behavior: 'smooth' });
+                } else {
+                    setTab(n === 'dashboard' ? 'overview' : n);
+                    document.querySelector('#np-detail-panel')?.scrollIntoView({ behavior: 'smooth' });
+                }
+            }));
+
+            function drawChart(series) {
+                const svg = document.querySelector('#ov-chart');
+                if (!svg) return;
+                const pts = (series && series.length) ? series : Array.from({ length: 12 }, (_, i) => ({ label: `${i * 2}:00`, in: 0, out: 0 }));
+                const maxVal = Math.max(10, ...pts.map((p) => Math.max(p.in, p.out)));
+                const w = 560, h = 90, x0 = 30, y0 = 10;
+                const step = pts.length > 1 ? w / (pts.length - 1) : w;
+                const toPts = (key) => pts.map((p, i) => `${(x0 + i * step).toFixed(1)},${(y0 + h - (p[key] / maxVal) * h).toFixed(1)}`).join(' ');
+                const inPts = toPts('in');
+                const outPts = toPts('out');
+                const inArea = `${x0},${y0 + h} ${inPts} ${x0 + (pts.length - 1) * step},${y0 + h}`;
+                const outArea = `${x0},${y0 + h} ${outPts} ${x0 + (pts.length - 1) * step},${y0 + h}`;
+                svg.innerHTML = `
+                    <line x1="${x0}" y1="${y0}" x2="${x0 + w}" y2="${y0}" stroke="#e2e8f0" stroke-width="1"/>
+                    <line x1="${x0}" y1="${y0 + h / 2}" x2="${x0 + w}" y2="${y0 + h / 2}" stroke="#e2e8f0" stroke-width="1"/>
+                    <line x1="${x0}" y1="${y0 + h}" x2="${x0 + w}" y2="${y0 + h}" stroke="#cbd5e1" stroke-width="1"/>
+                    <text x="4" y="${y0 + 8}" font-size="9" fill="#64748b">${maxVal}</text>
+                    <text x="4" y="${y0 + h}" font-size="9" fill="#64748b">0</text>
+                    <polygon points="${inArea}" fill="rgba(37,99,235,0.14)"/>
+                    <polygon points="${outArea}" fill="rgba(22,163,74,0.14)"/>
+                    <polyline fill="none" stroke="#2563eb" stroke-width="2" points="${inPts}"/>
+                    <polyline fill="none" stroke="#16a34a" stroke-width="2" points="${outPts}"/>
+                `;
+            }
+
+            function renderDetail() {
+                const srv = servers.find((s) => s.id === selectedId);
+                if (!srv) return;
+                const data = cache[selectedId];
+                document.querySelector('#det-name').textContent = srv.name;
+                if (!data || !data.online) {
+                    document.querySelector('#det-badge').textContent = 'Offline';
+                    document.querySelector('#det-badge').className = 'badge badge-danger';
+                    document.querySelector('#det-sub').textContent = `IP: ${srv.ip} | Monitor unreachable`;
                     return;
                 }
-                gridEl.innerHTML = list.map((s) => {
-                    const currentTab = activeTabs[s.id] ?? 'domains';
-                    return `
-                    <div class="${colClass()}" data-np-panel="${s.id}">
-                        <div class="pmta-frame-card h-100">
-                            <div class="pmta-frame-header">
-                                <div>
-                                    <div class="font-w700" style="font-size: 0.92rem;">
-                                        <span class="np-live-dot mr-1" data-dot="${s.id}"></span>
-                                        ${s.name} <span class="text-muted" style="font-size: 0.78rem;">(${s.ip}:${s.port})</span>
-                                    </div>
-                                    <div class="small" style="color: #94a3b8; font-size: 0.72rem;" data-meta="${s.id}">Postfix // OpenDKIM Monitor</div>
-                                </div>
-                                <div class="d-flex align-items-center" style="gap: 6px;">
-                                    <span class="badge badge-secondary" data-pf="${s.id}">POSTFIX: —</span>
-                                    <span class="badge badge-secondary" data-dk="${s.id}">DKIM: —</span>
-                                    <span class="small" style="color: #cbd5e1; font-family: monospace; font-size: 0.7rem;" data-ts="${s.id}">--:--:--</span>
-                                    <button type="button" class="btn btn-sm btn-outline-light" data-refresh-one="${s.id}" style="padding: 1px 7px; font-size: 0.7rem;"><i class="fas fa-sync-alt"></i></button>
-                                </div>
-                            </div>
+                const st = data.status;
+                const online = st.postfix === 'active';
+                document.querySelector('#det-badge').textContent = online ? 'Online' : 'Stopped';
+                document.querySelector('#det-badge').className = `badge badge-${online ? 'success' : 'danger'}`;
+                document.querySelector('#det-dkim').textContent = `DKIM: ${(st.opendkim ?? 'unknown').toUpperCase()}`;
+                document.querySelector('#det-dkim').className = `badge badge-${st.opendkim === 'active' ? 'success' : 'secondary'}`;
+                document.querySelector('#det-sub').textContent = `IP: ${srv.ip} | Postfix ${st.version ?? ''} | OS: ${st.os ?? 'Linux'} | Uptime: ${st.uptime ?? '—'}`;
 
-                            <div class="p-3">
-                                <table class="pmta-traffic-table mb-2">
-                                    <thead>
-                                        <tr>
-                                            <th>IN (RCVD)</th>
-                                            <th>OUT (SENT)</th>
-                                            <th>DEFERRED</th>
-                                            <th>BOUNCED</th>
-                                            <th>Q: ACTIVE</th>
-                                            <th>Q: DEF</th>
-                                            <th>Q: HOLD</th>
-                                            <th>Q: TOTAL</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr>
-                                            <td class="text-info" data-in="${s.id}">0</td>
-                                            <td class="text-success" data-out-sent="${s.id}">0</td>
-                                            <td class="text-warning" data-out-def="${s.id}">0</td>
-                                            <td class="text-danger" data-out-bnc="${s.id}">0</td>
-                                            <td class="text-primary" data-q-active="${s.id}">0</td>
-                                            <td class="text-warning" data-q-def="${s.id}">0</td>
-                                            <td class="text-danger" data-q-hold="${s.id}">0</td>
-                                            <td data-q-total="${s.id}">0</td>
-                                        </tr>
-                                    </tbody>
-                                </table>
+                const tr = st.traffic ?? {};
+                const q = st.queues ?? {};
+                document.querySelector('#ov-in').textContent = (tr.in ?? 0).toLocaleString();
+                document.querySelector('#ov-out').textContent = (tr.out_sent ?? 0).toLocaleString();
+                document.querySelector('#ov-def').textContent = (tr.out_deferred ?? 0).toLocaleString();
+                document.querySelector('#ov-bnc').textContent = (tr.out_bounced ?? 0).toLocaleString();
 
-                                <div class="d-flex align-items-center justify-content-between flex-wrap mb-2" style="gap: 6px;">
-                                    <div class="d-flex flex-wrap" style="gap: 4px;">
-                                        <button type="button" class="btn-command-action np-tab-btn ${currentTab === 'domains' ? 'active' : ''}" data-tab-btn="${s.id}" data-tab="domains">DOMAINS</button>
-                                        <button type="button" class="btn-command-action np-tab-btn ${currentTab === 'vmtas' ? 'active' : ''}" data-tab-btn="${s.id}" data-tab="vmtas">VIRTUAL MTAs</button>
-                                        <button type="button" class="btn-command-action np-tab-btn ${currentTab === 'queues' ? 'active' : ''}" data-tab-btn="${s.id}" data-tab="queues">QUEUE ITEMS</button>
-                                        <button type="button" class="btn-command-action np-tab-btn ${currentTab === 'logs' ? 'active' : ''}" data-tab-btn="${s.id}" data-tab="logs">MAILLOG</button>
-                                    </div>
-                                    <input type="text" class="form-control form-control-sm" data-dom-filter="${s.id}" value="${domainFilter[s.id] ?? ''}" placeholder="Filter domain..." style="width: 150px; height: 28px; font-size: 0.74rem;">
-                                </div>
+                document.querySelector('#ov-q-active').textContent = (q.active ?? 0).toLocaleString();
+                document.querySelector('#ov-q-def').textContent = (q.deferred ?? 0).toLocaleString();
+                document.querySelector('#ov-q-hold').textContent = (q.hold ?? 0).toLocaleString();
+                document.querySelector('#ov-q-total').textContent = (q.total ?? 0).toLocaleString();
 
-                                <div data-tab-pane="${s.id}:domains" class="table-responsive ${currentTab === 'domains' ? '' : 'd-none'}" style="max-height: 290px; overflow-y: auto;">
-                                    <table class="table table-sm table-hover mb-0" style="font-size: 0.78rem;">
-                                        <thead><tr><th>DOMAIN</th><th>STATUS</th><th>Q</th><th>SENT</th><th>DEF</th><th>BNC</th><th>CONTROL</th></tr></thead>
-                                        <tbody data-domains-body="${s.id}"><tr><td colspan="7" class="text-muted text-center">Loading...</td></tr></tbody>
-                                    </table>
-                                </div>
+                document.querySelector('#ov-svc-pf').textContent = (st.postfix ?? '—').toUpperCase();
+                document.querySelector('#ov-svc-dk').textContent = (st.opendkim ?? '—').toUpperCase();
+                document.querySelector('#ov-paused-cnt').textContent = (st.paused_domains ?? []).length;
 
-                                <div data-tab-pane="${s.id}:vmtas" class="table-responsive ${currentTab === 'vmtas' ? '' : 'd-none'}" style="max-height: 290px; overflow-y: auto;">
-                                    <table class="table table-sm table-hover mb-0" style="font-size: 0.78rem;">
-                                        <thead><tr><th>VMTA / ROUTE</th><th>TYPE</th><th>HELO</th><th>TARGET</th></tr></thead>
-                                        <tbody data-vmtas-body="${s.id}"><tr><td colspan="4" class="text-muted text-center">Loading...</td></tr></tbody>
-                                    </table>
-                                </div>
+                const res = st.resources ?? {};
+                const cpu = res.cpu_pct ?? 0, mem = res.mem_pct ?? 0, disk = res.disk_pct ?? 0;
+                document.querySelector('#ov-cpu').textContent = `${cpu}%`;
+                document.querySelector('#ov-cpu-bar').style.width = `${cpu}%`;
+                document.querySelector('#ov-mem').textContent = `${mem}%`;
+                document.querySelector('#ov-mem-bar').style.width = `${mem}%`;
+                document.querySelector('#ov-disk').textContent = `${disk}%`;
+                document.querySelector('#ov-disk-bar').style.width = `${disk}%`;
 
-                                <div data-tab-pane="${s.id}:queues" class="table-responsive ${currentTab === 'queues' ? '' : 'd-none'}" style="max-height: 290px; overflow-y: auto;">
-                                    <table class="table table-sm table-hover mb-0" style="font-size: 0.78rem;">
-                                        <thead><tr><th>ID</th><th>QUEUE</th><th>RECIPIENT</th><th>ACTION</th></tr></thead>
-                                        <tbody data-queues-body="${s.id}"><tr><td colspan="4" class="text-muted text-center">Loading...</td></tr></tbody>
-                                    </table>
-                                </div>
+                document.querySelector('#ov-st-deliv').textContent = (tr.out_sent ?? 0).toLocaleString();
+                document.querySelector('#ov-st-bnc').textContent = (tr.out_bounced ?? 0).toLocaleString();
+                document.querySelector('#ov-st-def').textContent = (tr.out_deferred ?? 0).toLocaleString();
+                document.querySelector('#ov-st-hold').textContent = (q.hold ?? 0).toLocaleString();
 
-                                <div data-tab-pane="${s.id}:logs" class="table-responsive ${currentTab === 'logs' ? '' : 'd-none'}" style="max-height: 290px; overflow-y: auto;">
-                                    <table class="table table-sm table-hover mb-0" style="font-size: 0.76rem;">
-                                        <thead><tr><th>TIME</th><th>STATUS</th><th>RECIPIENT</th><th>RELAY</th><th>MESSAGE</th></tr></thead>
-                                        <tbody data-logs-body="${s.id}"><tr><td colspan="5" class="text-muted text-center">Loading...</td></tr></tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        </div>
-                    </div>`;
-                }).join('');
+                drawChart(st.series ?? []);
 
-                gridEl.querySelectorAll('[data-tab-btn]').forEach((btn) => {
-                    btn.addEventListener('click', () => switchTab(btn.dataset.tabBtn, btn.dataset.tab));
-                });
+                const doms = st.domains ?? [];
+                document.querySelector('#ov-top-domains').innerHTML = doms.length
+                    ? doms.slice(0, 5).map((d) => `<tr><td>${d.domain}</td><td class="text-right font-w700">${d.queued}</td><td class="text-right text-success font-w700">${d.sent}</td></tr>`).join('')
+                    : '<tr><td colspan="3" class="text-muted text-center">No traffic</td></tr>';
 
-                gridEl.querySelectorAll('[data-dom-filter]').forEach((inp) => {
-                    inp.addEventListener('input', () => {
-                        domainFilter[inp.dataset.domFilter] = inp.value.trim().toLowerCase();
-                        loadServer(inp.dataset.domFilter);
+                const filter = (document.querySelector('#tab-dom-filter')?.value ?? '').trim().toLowerCase();
+                const filteredDoms = doms.filter((d) => !filter || d.domain.toLowerCase().includes(filter));
+                document.querySelector('#tab-domains-body').innerHTML = filteredDoms.length
+                    ? filteredDoms.map((d) => `
+                        <tr>
+                            <td class="font-w600">${d.domain}</td>
+                            <td><span class="badge badge-${d.paused ? 'danger' : 'success'}">${d.paused ? 'PAUSED' : 'ACTIVE'}</span></td>
+                            <td>${d.queued}</td>
+                            <td class="text-success font-w700">${d.sent}</td>
+                            <td class="text-warning">${d.deferred_events}</td>
+                            <td class="text-danger">${d.bounced}</td>
+                            <td class="d-flex" style="gap: 4px;">
+                                <button type="button" class="pmta-btn" data-srv-act="${selectedId}:${d.paused ? 'resume_domain' : 'pause_domain'}:${d.domain}">${d.paused ? 'Resume' : 'Pause'}</button>
+                                <button type="button" class="pmta-btn" data-srv-act="${selectedId}:flush_domain:${d.domain}">Schedule</button>
+                                <button type="button" class="pmta-btn pmta-btn-red" data-srv-act="${selectedId}:delete_domain:${d.domain}">Delete</button>
+                            </td>
+                        </tr>
+                    `).join('')
+                    : '<tr><td colspan="7" class="text-muted text-center">No domain traffic yet.</td></tr>';
+
+                const vmtas = st.vmtas ?? [];
+                document.querySelector('#tab-vmtas-body').innerHTML = vmtas.length
+                    ? vmtas.map((v) => `<tr><td><code>${v.name}</code></td><td><span class="badge badge-${v.type === 'Workspace SMTP' ? 'info' : 'secondary'}">${v.type}</span></td><td>${v.helo || '—'}</td><td><code>${v.target}</code></td></tr>`).join('')
+                    : '<tr><td colspan="4" class="text-muted text-center">No Virtual MTAs configured.</td></tr>';
+
+                const items = data.queues ?? [];
+                document.querySelector('#tab-queues-body').innerHTML = items.length
+                    ? items.slice(0, 150).map((it) => `
+                        <tr>
+                            <td><code>${it.queue_id ?? ''}</code></td>
+                            <td>${it.queue_name ?? ''}</td>
+                            <td>${(it.recipients ?? []).map((r) => r.address).join(', ')}</td>
+                            <td class="d-flex" style="gap: 4px;">
+                                <button type="button" class="pmta-btn" data-srv-act="${selectedId}:${it.queue_name === 'hold' ? 'release_id' : 'hold_id'}:${it.queue_id}">${it.queue_name === 'hold' ? 'Resume' : 'Pause'}</button>
+                                <button type="button" class="pmta-btn pmta-btn-red" data-srv-act="${selectedId}:delete_id:${it.queue_id}">Delete</button>
+                            </td>
+                        </tr>
+                    `).join('')
+                    : '<tr><td colspan="4" class="text-muted text-center">Queue is empty.</td></tr>';
+
+                const logs = data.logs ?? [];
+                document.querySelector('#tab-logs-body').innerHTML = logs.length
+                    ? logs.map((e) => `<tr><td>${e.timestamp ?? ''}</td><td><span class="badge badge-${e.status === 'sent' ? 'success' : (e.status === 'bounced' ? 'danger' : 'warning')}">${e.status}</span></td><td>${e.recipient ?? ''}</td><td><code>${e.relay ?? ''}</code></td><td>${e.message ?? ''}</td></tr>`).join('')
+                    : '<tr><td colspan="5" class="text-muted text-center">No recent maillog entries.</td></tr>';
+
+                document.querySelectorAll('#np-detail-panel [data-srv-act]').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const [sid, act, tgt] = btn.dataset.srvAct.split(':');
+                        serverAction(sid, act, tgt);
                     });
                 });
+            }
 
-                gridEl.querySelectorAll('[data-refresh-one]').forEach((btn) => {
-                    btn.addEventListener('click', () => loadServer(btn.dataset.refreshOne));
+            function updateKpis() {
+                let on = 0, off = 0, totIn = 0, totOut = 0, totQ = 0, totQDef = 0, totBnc = 0;
+                servers.forEach((s) => {
+                    const d = cache[s.id];
+                    if (d && d.online && d.status?.postfix === 'active') on++; else off++;
+                    if (d && d.online && d.status) {
+                        const tr = d.status.traffic ?? {};
+                        const q = d.status.queues ?? {};
+                        totIn += tr.in ?? 0;
+                        totOut += tr.out_sent ?? 0;
+                        totBnc += tr.out_bounced ?? 0;
+                        totQ += q.total ?? 0;
+                        totQDef += q.deferred ?? 0;
+                    }
                 });
+                const denom = totOut + totBnc;
+                const delivPct = denom > 0 ? ((totOut / denom) * 100).toFixed(2) : '100.00';
+                const bncPct = denom > 0 ? ((totBnc / denom) * 100).toFixed(2) : '0.00';
+                document.querySelector('#kpi-srv-on').textContent = `${on} Online`;
+                document.querySelector('#kpi-srv-off').textContent = `${off} Offline`;
+                document.querySelector('#kpi-in').textContent = totIn.toLocaleString();
+                document.querySelector('#kpi-out').textContent = totOut.toLocaleString();
+                document.querySelector('#kpi-queue').textContent = totQ.toLocaleString();
+                document.querySelector('#kpi-queue-def').textContent = `${totQDef.toLocaleString()} Deferred`;
+                document.querySelector('#kpi-deliv-rate').textContent = `${delivPct}%`;
+                document.querySelector('#kpi-bnc-rate').textContent = `${bncPct}%`;
+                document.querySelector('#kpi-bnc-count').textContent = `${totBnc.toLocaleString()} Bounced`;
+            }
 
-                list.forEach((s) => loadServer(s.id));
+            async function loadServer(serverId) {
+                const base = `/app/workspaces/${workspaceId}/np-monitor/servers/${serverId}`;
+                try {
+                    const [stRes, qRes, lRes] = await Promise.all([
+                        fetch(`${base}/status`).then((r) => r.json()),
+                        fetch(`${base}/queues`).then((r) => r.json()),
+                        fetch(`${base}/logs?limit=120`).then((r) => r.json()),
+                    ]);
+                    if (!stRes.ok || !stRes.data) throw new Error('offline');
+                    const st = stRes.data;
+                    cache[serverId] = { online: true, status: st, queues: qRes.data?.items ?? [], logs: lRes.data?.entries ?? [] };
+
+                    const tr = st.traffic ?? {};
+                    const q = st.queues ?? {};
+                    const sent = tr.out_sent ?? 0, bnc = tr.out_bounced ?? 0, denom = sent + bnc;
+                    const online = st.postfix === 'active';
+                    document.querySelector(`[data-col-status="${serverId}"]`).innerHTML = `<span class="pmta-dot ${online ? 'pmta-dot-on' : 'pmta-dot-off'}"></span>${online ? 'Online' : 'Stopped'}`;
+                    document.querySelector(`[data-col-in="${serverId}"]`).textContent = (tr.in ?? 0).toLocaleString();
+                    document.querySelector(`[data-col-out="${serverId}"]`).textContent = sent.toLocaleString();
+                    document.querySelector(`[data-col-q="${serverId}"]`).textContent = (q.total ?? 0).toLocaleString();
+                    document.querySelector(`[data-col-deliv="${serverId}"]`).textContent = denom > 0 ? `${((sent / denom) * 100).toFixed(2)}%` : '100%';
+                    document.querySelector(`[data-col-bnc="${serverId}"]`).textContent = denom > 0 ? `${((bnc / denom) * 100).toFixed(2)}%` : '0.00%';
+                    document.querySelector(`[data-col-uptime="${serverId}"]`).textContent = st.uptime ?? '—';
+                } catch {
+                    cache[serverId] = { online: false };
+                    const cell = document.querySelector(`[data-col-status="${serverId}"]`);
+                    if (cell) cell.innerHTML = `<span class="pmta-dot pmta-dot-off"></span>Offline`;
+                }
+                updateKpis();
+                if (serverId === selectedId) renderDetail();
             }
 
             async function serverAction(serverId, action, target = '') {
@@ -492,146 +945,36 @@
                 loadServer(serverId);
             }
 
-            async function loadServer(serverId) {
-                const base = `/app/workspaces/${workspaceId}/np-monitor/servers/${serverId}`;
-                try {
-                    const [stRes, qRes, lRes] = await Promise.all([
-                        fetch(`${base}/status`).then((r) => r.json()),
-                        fetch(`${base}/queues`).then((r) => r.json()),
-                        fetch(`${base}/logs?limit=120`).then((r) => r.json()),
-                    ]);
-
-                    if (stRes.ok && stRes.data) {
-                        const d = stRes.data;
-                        const pf = document.querySelector(`[data-pf="${serverId}"]`);
-                        const dk = document.querySelector(`[data-dk="${serverId}"]`);
-                        const meta = document.querySelector(`[data-meta="${serverId}"]`);
-                        const ts = document.querySelector(`[data-ts="${serverId}"]`);
-                        const dot = document.querySelector(`[data-dot="${serverId}"]`);
-                        if (pf) {
-                            pf.textContent = `POSTFIX: ${(d.postfix ?? 'unknown').toUpperCase()}`;
-                            pf.className = `badge badge-${d.postfix === 'active' ? 'success' : 'danger'}`;
-                        }
-                        if (dk) {
-                            dk.textContent = `DKIM: ${(d.opendkim ?? 'unknown').toUpperCase()}`;
-                            dk.className = `badge badge-${d.opendkim === 'active' ? 'success' : 'secondary'}`;
-                        }
-                        if (meta) {
-                            const pausedCount = (d.paused_domains ?? []).length;
-                            meta.textContent = `Postfix ${d.version ?? ''} // Paused domains: ${pausedCount}`;
-                        }
-                        if (ts) ts.textContent = new Date().toLocaleTimeString();
-                        if (dot) dot.classList.toggle('paused', d.postfix !== 'active');
-
-                        document.querySelector(`[data-in="${serverId}"]`).textContent = d.traffic?.in ?? 0;
-                        document.querySelector(`[data-out-sent="${serverId}"]`).textContent = d.traffic?.out_sent ?? 0;
-                        document.querySelector(`[data-out-def="${serverId}"]`).textContent = d.traffic?.out_deferred ?? 0;
-                        document.querySelector(`[data-out-bnc="${serverId}"]`).textContent = d.traffic?.out_bounced ?? 0;
-                        document.querySelector(`[data-q-active="${serverId}"]`).textContent = d.queues?.active ?? 0;
-                        document.querySelector(`[data-q-def="${serverId}"]`).textContent = d.queues?.deferred ?? 0;
-                        document.querySelector(`[data-q-hold="${serverId}"]`).textContent = d.queues?.hold ?? 0;
-                        document.querySelector(`[data-q-total="${serverId}"]`).textContent = d.queues?.total ?? 0;
-
-                        const filter = domainFilter[serverId] ?? '';
-                        const domBody = document.querySelector(`[data-domains-body="${serverId}"]`);
-                        const domains = (d.domains ?? []).filter((dm) => !filter || dm.domain.toLowerCase().includes(filter));
-                        domBody.innerHTML = domains.length
-                            ? domains.map((dm) => `
-                                <tr>
-                                    <td class="font-w600">${dm.domain}</td>
-                                    <td><span class="badge badge-${dm.paused ? 'danger' : 'success'}">${dm.paused ? 'PAUSED' : 'ACTIVE'}</span></td>
-                                    <td>${dm.queued}</td>
-                                    <td class="text-success font-w600">${dm.sent}</td>
-                                    <td class="text-warning">${dm.deferred_events}</td>
-                                    <td class="text-danger">${dm.bounced}</td>
-                                    <td class="d-flex" style="gap:4px;">
-                                        <button type="button" class="btn-command-action" data-srv-act="${serverId}:${dm.paused ? 'resume_domain' : 'pause_domain'}:${dm.domain}" style="padding:1px 6px;font-size:0.68rem;">${dm.paused ? 'RESUME' : 'PAUSE'}</button>
-                                        <button type="button" class="btn-command-action" data-srv-act="${serverId}:flush_domain:${dm.domain}" style="padding:1px 6px;font-size:0.68rem;">FLUSH</button>
-                                        <button type="button" class="btn-command-danger" data-srv-act="${serverId}:delete_domain:${dm.domain}" style="padding:1px 6px;font-size:0.68rem;">DEL</button>
-                                    </td>
-                                </tr>
-                            `).join('')
-                            : '<tr><td colspan="7" class="text-muted text-center">No domain traffic yet.</td></tr>';
-
-                        const vmtaBody = document.querySelector(`[data-vmtas-body="${serverId}"]`);
-                        const vmtas = d.vmtas ?? [];
-                        vmtaBody.innerHTML = vmtas.length
-                            ? vmtas.map((v) => `
-                                <tr>
-                                    <td><code>${v.name}</code></td>
-                                    <td><span class="badge badge-${v.type === 'Workspace SMTP' ? 'info' : 'secondary'}">${v.type}</span></td>
-                                    <td class="small">${v.helo || '—'}</td>
-                                    <td class="small"><code>${v.target}</code></td>
-                                </tr>
-                            `).join('')
-                            : '<tr><td colspan="4" class="text-muted text-center">No Virtual MTAs configured.</td></tr>';
-                    }
-
-                    const qBody = document.querySelector(`[data-queues-body="${serverId}"]`);
-                    const items = qRes.data?.items ?? [];
-                    qBody.innerHTML = items.length
-                        ? items.slice(0, 100).map((it) => `
-                            <tr>
-                                <td><code>${it.queue_id ?? ''}</code></td>
-                                <td>${it.queue_name ?? ''}</td>
-                                <td class="small">${(it.recipients ?? []).map((r) => r.address).join(', ')}</td>
-                                <td class="d-flex" style="gap:4px;">
-                                    <button type="button" class="btn-command-action" data-srv-act="${serverId}:${it.queue_name === 'hold' ? 'release_id' : 'hold_id'}:${it.queue_id}" style="padding:1px 6px;font-size:0.68rem;">${it.queue_name === 'hold' ? 'RELEASE' : 'HOLD'}</button>
-                                    <button type="button" class="btn-command-danger" data-srv-act="${serverId}:delete_id:${it.queue_id}" style="padding:1px 6px;font-size:0.68rem;">DEL</button>
-                                </td>
-                            </tr>
-                        `).join('')
-                        : '<tr><td colspan="4" class="text-muted text-center">Queue is empty.</td></tr>';
-
-                    const lBody = document.querySelector(`[data-logs-body="${serverId}"]`);
-                    const entries = lRes.data?.entries ?? [];
-                    lBody.innerHTML = entries.length
-                        ? entries.map((e) => `<tr><td class="small">${e.timestamp ?? ''}</td><td><span class="badge badge-${e.status === 'sent' ? 'success' : (e.status === 'bounced' ? 'danger' : 'warning')}">${e.status}</span></td><td class="small">${e.recipient ?? ''}</td><td class="small"><code>${e.relay ?? ''}</code></td><td class="small">${e.message ?? ''}</td></tr>`).join('')
-                        : '<tr><td colspan="5" class="text-muted text-center">No recent maillog entries.</td></tr>';
-
-                    document.querySelectorAll(`[data-np-panel="${serverId}"] [data-srv-act]`).forEach((btn) => {
-                        btn.addEventListener('click', () => {
-                            const [sid, act, tgt] = btn.dataset.srvAct.split(':');
-                            serverAction(sid, act, tgt);
-                        });
-                    });
-                } catch {
-                    const dot = document.querySelector(`[data-dot="${serverId}"]`);
-                    if (dot) dot.classList.add('paused');
-                }
-            }
-
-            function pollAll() {
-                if (!liveEnabled) return;
-                selectedServers().forEach((s) => loadServer(s.id));
-            }
-
-            function startPolling() {
-                if (pollTimer) clearInterval(pollTimer);
-                pollTimer = setInterval(pollAll, 3000);
-            }
-
-            liveToggle?.addEventListener('click', () => {
-                liveEnabled = !liveEnabled;
-                liveDot?.classList.toggle('paused', !liveEnabled);
-                if (liveLabel) liveLabel.textContent = liveEnabled ? 'LIVE (3s)' : 'PAUSED';
-                if (liveEnabled) pollAll();
-            });
-
-            document.querySelectorAll('input[name="np-grid"]').forEach((r) => {
-                r.addEventListener('change', () => {
-                    gridCols = Number(r.value);
-                    renderPanels();
+            document.querySelectorAll('[data-srv-row]').forEach((row) => {
+                row.addEventListener('click', () => {
+                    selectedId = row.dataset.srvRow;
+                    document.querySelectorAll('[data-srv-row]').forEach((r) => r.classList.toggle('selected-row', r === row));
+                    renderDetail();
                 });
             });
 
-            document.querySelector('#np-refresh-all')?.addEventListener('click', () => selectedServers().forEach((s) => loadServer(s.id)));
-            serverSelect?.addEventListener('change', renderPanels);
+            document.querySelectorAll('[data-one-act]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const [sid, act] = btn.dataset.oneAct.split(':');
+                    serverAction(sid, act);
+                });
+            });
+
+            document.querySelectorAll('.np-det-action').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    if (!selectedId) return;
+                    serverAction(selectedId, btn.dataset.action);
+                });
+            });
+
+            document.querySelector('#np-check-all')?.addEventListener('change', (e) => {
+                document.querySelectorAll('.np-srv-check').forEach((c) => { c.checked = e.target.checked; });
+            });
 
             document.querySelectorAll('.np-bulk-action').forEach((btn) => {
                 btn.addEventListener('click', async () => {
-                    const ids = selectedServers().map((s) => s.id);
-                    if (!ids.length) return notify('Select at least one NP server.', 'warning');
+                    const ids = Array.from(document.querySelectorAll('.np-srv-check:checked')).map((c) => c.value);
+                    if (!ids.length) return notify('Check at least one server in the table.', 'warning');
                     const res = await fetch(`/app/workspaces/${workspaceId}/np-monitor/action`, {
                         method: 'POST',
                         headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
@@ -659,8 +1002,29 @@
                 });
             });
 
-            renderPanels();
-            startPolling();
+            document.querySelector('#np-server-search')?.addEventListener('input', (e) => {
+                const q = e.target.value.trim().toLowerCase();
+                document.querySelectorAll('[data-srv-row]').forEach((r) => {
+                    r.classList.toggle('d-none', q !== '' && !r.textContent.toLowerCase().includes(q));
+                });
+            });
+
+            document.querySelector('#tab-dom-filter')?.addEventListener('input', renderDetail);
+            document.querySelector('#np-refresh-all')?.addEventListener('click', () => servers.forEach((s) => loadServer(s.id)));
+
+            document.querySelector('#np-live-toggle')?.addEventListener('click', () => {
+                liveEnabled = !liveEnabled;
+                document.querySelector('#np-live-dot')?.classList.toggle('pmta-dot-on', liveEnabled);
+                document.querySelector('#np-live-dot')?.classList.toggle('pmta-dot-off', !liveEnabled);
+                document.querySelector('#np-live-label').textContent = liveEnabled ? 'LIVE (5s)' : 'PAUSED';
+                if (liveEnabled) servers.forEach((s) => loadServer(s.id));
+            });
+
+            function poll() {
+                if (liveEnabled) servers.forEach((s) => loadServer(s.id));
+            }
+            servers.forEach((s) => loadServer(s.id));
+            pollTimer = setInterval(poll, 5000);
         })();
     </script>
 @endpush

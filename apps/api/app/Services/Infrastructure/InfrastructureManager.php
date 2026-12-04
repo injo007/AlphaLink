@@ -143,7 +143,8 @@ class InfrastructureManager
             $server = $workspace->managedServers()->whereKey($server->getKey())->lockForUpdate()->firstOrFail();
             $provider = $this->serverProviderForWorkspace($workspace, $data['servers_provider_id']);
             $credential = $server->credential()->first();
-            $newSecret = is_string($data['password'] ?? null) && $data['password'] !== '';
+            $submittedSecret = is_string($data['password'] ?? null) && $data['password'] !== '' ? $data['password'] : null;
+            $newSecret = $submittedSecret !== null;
 
             if ($credential === null && ! $newSecret) {
                 throw ValidationException::withMessages(['password' => 'Enter the saved server credential before updating this server.']);
@@ -151,6 +152,16 @@ class InfrastructureManager
 
             if (! $newSecret && $credential?->credential_type !== $data['login_type']) {
                 throw ValidationException::withMessages(['password' => 'Enter a credential that matches the selected password type.']);
+            }
+
+            if ($newSecret && $credential !== null && $credential->credential_type === $data['login_type']) {
+                try {
+                    if (hash_equals(Crypt::decryptString($credential->encrypted_secret), $submittedSecret)) {
+                        $newSecret = false;
+                    }
+                } catch (\Illuminate\Contracts\Encryption\DecryptException) {
+                    // Treat undecryptable stored secret as needing replacement.
+                }
             }
 
             $previousConnection = [

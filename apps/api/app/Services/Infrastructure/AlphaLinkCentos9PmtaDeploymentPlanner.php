@@ -241,10 +241,11 @@ class AlphaLinkCentos9PmtaDeploymentPlanner
         bool $allowAllMonitor,
         array $pmtaRelayIps,
     ): array {
+        $repair = new AlphaLinkCentos9NginxRuntimeRepair;
         $operations = [
             $this->command('dnf install -y nginx'),
             $this->command(
-                (new AlphaLinkCentos9NginxRuntimeRepair)->command(),
+                $repair->command(),
                 'ALPHALINK_NGINX_RUNTIME_READY',
             ),
         ];
@@ -265,7 +266,7 @@ class AlphaLinkCentos9PmtaDeploymentPlanner
             $this->command('rm -rf /etc/nginx/nginx.conf'),
             $this->asset('install/nginx_config', '/etc/nginx/nginx.conf'),
             $this->command('systemctl enable nginx'),
-            $this->command('systemctl restart nginx'),
+            $this->command($repair->serviceRestartCommand(), 'ALPHALINK_NGINX_SERVICE_READY'),
         );
 
         return $operations;

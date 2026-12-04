@@ -12,6 +12,7 @@ class AlphaLinkCentos9PmtaDeploymentStage
         private readonly AlphaLinkPmtaDeploymentGate $deploymentGate,
         private readonly AlphaLinkInstallerAssetCatalog $assetCatalog = new AlphaLinkInstallerAssetCatalog,
         private readonly AlphaLinkReviewedAssetDigestVerifier $digestVerifier = new AlphaLinkReviewedAssetDigestVerifier,
+        private readonly AlphaLinkCentos9NginxRuntimeRepair $nginxRuntimeRepair = new AlphaLinkCentos9NginxRuntimeRepair,
     ) {}
 
     /**
@@ -124,7 +125,16 @@ class AlphaLinkCentos9PmtaDeploymentStage
         $expected = $operation['expected_output'] ?? null;
         if ($expected !== null && (! is_string($result) || ! str_contains($result, $expected))) {
             if ($expected === 'ALPHALINK_NGINX_RUNTIME_READY') {
-                throw new RuntimeException('Nginx package configuration could not be restored before PMTA monitor setup.');
+                throw new RuntimeException($this->nginxRuntimeRepair->formatFailureMessage(
+                    'Nginx package configuration could not be restored before PMTA monitor setup.',
+                    $result,
+                ));
+            }
+            if ($expected === 'ALPHALINK_NGINX_SERVICE_READY') {
+                throw new RuntimeException($this->nginxRuntimeRepair->formatFailureMessage(
+                    'Nginx failed configuration test or failed to restart during PMTA monitor setup.',
+                    $result,
+                ));
             }
 
             throw new RuntimeException('PMTA feedback directories could not be created and verified on the selected server.');

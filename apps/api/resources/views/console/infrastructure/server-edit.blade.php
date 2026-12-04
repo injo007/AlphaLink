@@ -81,10 +81,17 @@
                     </div>
                     <div class="col-sm-12 col-md-6">
                         <div class="command-form-group">
-                            <label class="command-form-label" for="password">
-                                <i class="fas fa-lock mr-1 text-purple"></i> PASSWORD / PRIVATE KEY
-                            </label>
-                            <textarea id="password" name="password" class="command-form-control" rows="3" placeholder="Leave empty to keep existing password..." autocomplete="new-password" spellcheck="false" aria-describedby="password-error"></textarea>
+                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                <label class="command-form-label mb-0" for="password">
+                                    <i class="fas fa-lock mr-1 text-purple"></i> PASSWORD / PRIVATE KEY
+                                </label>
+                                @if (($canViewRootPassword ?? false) && filled($storedCredential ?? null))
+                                    <button id="copy-server-credential" type="button" class="btn-command-action" style="padding: 2px 8px; font-size: 0.7rem;">
+                                        <i class="far fa-copy mr-1"></i> COPY
+                                    </button>
+                                @endif
+                            </div>
+                            <textarea id="password" name="password" class="command-form-control" rows="3" placeholder="Leave empty to keep existing password..." autocomplete="new-password" spellcheck="false" aria-describedby="password-error">{{ old('password', ($canViewRootPassword ?? false) ? ($storedCredential ?? '') : '') }}</textarea>
                             <small id="password-error" class="text-danger mt-1 d-block" data-error-for="password"></small>
                         </div>
                     </div>
@@ -213,6 +220,18 @@
                 document.querySelector('#name').focus();
             });
 
+            document.querySelector('#copy-server-credential')?.addEventListener('click', async (event) => {
+                const button = event.currentTarget;
+                if (!credential || credential.value === '') return;
+                try {
+                    await navigator.clipboard.writeText(credential.value);
+                    button.textContent = 'COPIED';
+                    setTimeout(() => { button.innerHTML = '<i class="far fa-copy mr-1"></i> COPY'; }, 1500);
+                } catch {
+                    credential.select();
+                }
+            });
+
             form.addEventListener('submit', async (event) => {
                 event.preventDefault();
                 clearErrors();
@@ -262,7 +281,7 @@
             });
 
             window.AlphaLinkServerEdit = {
-                isDirty: () => !saved && ([...initialValues].some(([field, value]) => form.elements.namedItem(field)?.value !== value) || credential.value !== ''),
+                isDirty: () => !saved && [...initialValues].some(([field, value]) => form.elements.namedItem(field)?.value !== value),
                 allowClose: () => { saved = true; },
             };
         })();

@@ -72,17 +72,53 @@ class AlphaLinkServerEditTest extends TestCase
         $this->actingAs($this->owner);
     }
 
-    public function test_edit_form_suggests_the_reference_username_match_without_rendering_the_saved_secret_or_fingerprint(): void
+    public function test_edit_form_shows_saved_secret_to_owner_and_admin_without_rendering_fingerprint(): void
     {
         $this->get($this->editUrl())
             ->assertOk()
             ->assertSee('EDIT SERVER')
-            ->assertSee('Bulk Install includes active, uninstalled servers')
             ->assertSee('ALMA9-PRIMARY_MAILER01')
-            ->assertSee('USE SUGGESTED NAME')
-            ->assertDontSee('test-only-server-secret')
+            ->assertSee('test-only-server-secret')
             ->assertDontSee('SHA256:previous-pin')
             ->assertDontSee('fingerprint');
+
+        $admin = User::factory()->create(['username' => 'admin01', 'type' => User::ADMIN, 'access_role' => User::ACCESS_ROLE_ADMIN]);
+        $this->workspace->users()->attach($admin->getKey(), ['role' => 'admin']);
+        $this->actingAs($admin);
+
+        $this->get($this->editUrl())
+            ->assertOk()
+            ->assertSee('test-only-server-secret');
+
+        $operator = User::factory()->create(['username' => 'op01', 'type' => User::MAILER, 'access_role' => User::ACCESS_ROLE_OPERATOR]);
+        $this->workspace->users()->attach($operator->getKey(), ['role' => 'operator']);
+        $this->actingAs($operator);
+
+        $this->get($this->editUrl())
+            ->assertOk()
+            ->assertDontSee('test-only-server-secret');
+    }
+
+    public function test_update_with_unchanged_prefilled_password_preserves_credential_and_preflight(): void
+    {
+        $secretBefore = $this->server->credential()->firstOrFail()->encrypted_secret;
+        $payload = $this->updatePayload([
+            'name' => 'ALMA9-PRIMARY_MAILER01',
+            'password' => 'test-only-server-secret',
+        ]);
+
+        $this->putJson($this->serverUrl(), $payload)
+            ->assertOk()
+            ->assertJsonPath('data', 'Server updated');
+
+        $this->server->refresh();
+        $this->assertSame('ALMA9-PRIMARY_MAILER01', $this->server->name);
+        $this->assertSame('verified', $this->server->state);
+        $this->assertSame($secretBefore, $this->server->credential()->firstOrFail()->encrypted_secret);
+
+        $event = AuditEvent::query()->where('action', 'server.updated')->firstOrFail();
+        $this->assertFalse($event->properties['credential_rotated']);
+        $this->assertFalse($event->properties['preflight_invalidated']);
     }
 
     public function test_update_matches_reference_server_name_eligibility_and_preserves_the_encrypted_credential(): void

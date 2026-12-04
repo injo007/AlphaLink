@@ -132,7 +132,10 @@ class AlphaLinkCentos9HttpsDeploymentStage
 
         $nginxRuntime = $commands->exec($this->nginxRuntimeRepair->command());
         if (! is_string($nginxRuntime) || ! str_contains($nginxRuntime, 'ALPHALINK_NGINX_RUNTIME_READY')) {
-            throw new \RuntimeException('Nginx package configuration could not be restored before PMTA monitor activation.');
+            throw new \RuntimeException($this->nginxRuntimeRepair->formatFailureMessage(
+                'Nginx package configuration could not be restored before PMTA monitor activation.',
+                $nginxRuntime,
+            ));
         }
 
         if ($tlsDomain === null) {

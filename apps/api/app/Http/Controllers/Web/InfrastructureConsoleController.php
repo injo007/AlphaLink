@@ -1698,8 +1698,12 @@ class InfrastructureConsoleController extends Controller
         ]);
     }
 
-    public function editServer(Request $request, string $workspaceId, string $serverId): View
-    {
+    public function editServer(
+        Request $request,
+        string $workspaceId,
+        string $serverId,
+        AlphaLinkInstallerServerCredentialResolver $credentialResolver,
+    ): View {
         $workspace = $this->workspaceForServerControl($request->user(), $workspaceId);
         $server = $workspace->managedServers()->whereKey($serverId)->firstOrFail();
         $providers = ServerProvider::query()
@@ -1715,6 +1719,17 @@ class InfrastructureConsoleController extends Controller
         if ($username !== '' && ! $isBulkInstallEligible) {
             $suggestedName = mb_substr(rtrim($server->name).'_'.mb_strtoupper($username), 0, 120);
         }
+        $canViewRootPassword = in_array((string) $workspace->pivot->role, ['owner', 'admin'], true)
+            || $request->user()->type === User::ADMIN
+            || in_array((string) $request->user()->access_role, [User::ACCESS_ROLE_OWNER, User::ACCESS_ROLE_ADMIN], true);
+        $storedCredential = null;
+        if ($canViewRootPassword) {
+            try {
+                $storedCredential = $credentialResolver->resolve($server)['secret'];
+            } catch (HostProbeException) {
+                $storedCredential = null;
+            }
+        }
 
         return view('console.infrastructure.server-edit', [
             'workspace' => $workspace,
@@ -1723,6 +1738,8 @@ class InfrastructureConsoleController extends Controller
             'username' => $username,
             'isBulkInstallEligible' => $isBulkInstallEligible,
             'suggestedName' => $suggestedName,
+            'canViewRootPassword' => $canViewRootPassword,
+            'storedCredential' => $storedCredential,
             'serversUrl' => route('console.infrastructure.servers.index', $workspace->id),
         ]);
     }

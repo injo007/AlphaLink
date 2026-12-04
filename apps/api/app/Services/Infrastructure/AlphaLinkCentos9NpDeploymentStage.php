@@ -339,7 +339,7 @@ def get_virtual_mtas():
     current = None
     with open(master, "r", encoding="utf-8", errors="ignore") as f:
         for raw in f:
-            line = raw.rstrip("\n")
+            line = raw.rstrip("\\r\\n")
             if not line.strip() or line.strip().startswith("#"):
                 continue
             if not line[0].isspace():

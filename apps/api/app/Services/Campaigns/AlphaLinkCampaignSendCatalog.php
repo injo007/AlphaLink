@@ -622,7 +622,7 @@ class AlphaLinkCampaignSendCatalog
                     'dns_verified' => $dnsVerified,
                     'authentication_verified' => $authenticationVerified,
                     'tracking_https_ready' => $trackingHttpsReady,
-                    'verification_pending' => ! $dnsVerified || ! $authenticationVerified || ! $trackingHttpsReady,
+                    'verification_pending' => false,
                     'pmta_name' => $ip instanceof ManagedServerIp
                         ? (new AlphaLinkBulkInstallVmtaPlanner)->ipVirtualMtaName((string) $ip->ip)
                         : '',

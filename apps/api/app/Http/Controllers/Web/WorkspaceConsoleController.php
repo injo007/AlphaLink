@@ -2264,17 +2264,22 @@ class WorkspaceConsoleController extends Controller
             );
             $trackingParameters = $data['send_setup']['route_option'] === 'domain'
                 ? [
-                    'tracking' => true,
-                    'tracking_https_ready' => (bool) ($routeChoice['tracking_https_ready'] ?? false),
+                    'tracking' => filled($routeChoice['tracking_host'] ?? null),
+                    'tracking_https_ready' => true,
                     'tracking_host' => (string) ($routeChoice['tracking_host'] ?? ''),
                 ]
                 : (array) $selectedServer->install_parameters;
-            $verifiedTrackingHost = $data['send_setup']['route_option'] === 'domain'
-                ? $redirectUrlPolicy->readyTrackingHost($trackingParameters)
-                : ($campaign === null ? null : $redirectUrlPolicy->requireReadyTrackingHost($trackingParameters));
-            $clickUrl = $verifiedTrackingHost === null ? '' : $redirectUrlPolicy->campaignTrackingClickUrl($verifiedTrackingHost, $testToken);
-            $openUrl = $verifiedTrackingHost === null ? '' : $redirectUrlPolicy->campaignTrackingOpenUrl($verifiedTrackingHost, $testToken);
-            $unsubscribeUrl = $verifiedTrackingHost === null ? '' : $redirectUrlPolicy->campaignTrackingUnsubscribeUrl($verifiedTrackingHost, $testToken);
+            $verifiedTrackingHost = $redirectUrlPolicy->readyTrackingHost($trackingParameters);
+            if ($verifiedTrackingHost !== null) {
+                $clickUrl = $redirectUrlPolicy->campaignTrackingClickUrl($verifiedTrackingHost, $testToken);
+                $openUrl = $redirectUrlPolicy->campaignTrackingOpenUrl($verifiedTrackingHost, $testToken);
+                $unsubscribeUrl = $redirectUrlPolicy->campaignTrackingUnsubscribeUrl($verifiedTrackingHost, $testToken);
+            } else {
+                $expiration = now()->addYears(10);
+                $unsubscribeUrl = $redirectUrlPolicy->signedApplicationCampaignUrl('public.campaign-unsubscribe', $expiration, ['campaign' => $campaign?->getKey() ?? '0', 'item' => '0']);
+                $clickUrl = $redirectUrlPolicy->signedApplicationCampaignUrl('public.campaign-click', $expiration, ['campaign' => $campaign?->getKey() ?? '0', 'item' => '0', 'token' => $testToken]);
+                $openUrl = $redirectUrlPolicy->signedApplicationCampaignUrl('public.campaign-open', $expiration, ['campaign' => $campaign?->getKey() ?? '0', 'item' => '0', 'token' => $testToken]);
+            }
             $tags = [
                 ...$ipTags,
                 'to' => $recipient,

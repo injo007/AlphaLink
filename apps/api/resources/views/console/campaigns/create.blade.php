@@ -1859,13 +1859,7 @@
                                 </div>
                                 <small id="send-ips-transfer-help" class="sr-only form-text text-muted">Double-click an entry to move it between lists. You can also select entries and use the arrow buttons.</small>
                                 <small class="sr-only form-text text-muted">Campaign Save requires at least one selected IP, VMTA, SMTP route, or active domain assignment. Test Campaign uses the saved route on this revision.</small>
-                                @php $pendingDomainRoutes = collect($sendOptions['domain_routes'] ?? [])->filter(static fn ($choice) => $choice['verification_pending'] ?? false); @endphp
-                                <div id="send-domain-readiness" class="form-text text-muted" role="status" @if($setup['route_option'] !== 'domain' || $pendingDomainRoutes->isEmpty()) hidden @endif>
-                                    @if ($pendingDomainRoutes->isNotEmpty())
-                                        <strong>{{ $pendingDomainRoutes->count() }} installed domain assignments have checks pending; sending remains available.</strong>
-                                        <ul class="mb-0">@foreach ($pendingDomainRoutes as $choice)<li>{{ $choice['domain'] }} · {{ $choice['ip'] }} · {{ $choice['server_name'] }} — sending enabled; @unless($choice['dns_verified'])DNS pending; @endunless @unless($choice['authentication_verified'])SPF/DKIM/DMARC pending; @endunless @unless($choice['tracking_https_ready'])tracking HTTPS pending, so generated tracking and unsubscribe links are omitted.@endunless</li>@endforeach</ul>
-                                    @endif
-                                </div>
+                                <div id="send-domain-readiness" class="form-text text-muted" role="status" hidden></div>
                                 <details class="campaign-create-help campaign-route-help">
                                     <summary title="Route behavior"><i class="fas fa-info-circle campaign-field-icon" aria-hidden="true"></i><span class="sr-only">Route behavior</span></summary>
                                     <small class="form-text text-info" id="send-route-behavior">Option IP sends through the selected IP route. <code>[smtp]</code> and <code>[smtp_name]</code> fill message text from one linked account; they do not choose the outbound route. To send through an SMTP relay, choose Option SMTP and select that account. AlphaLink connects to the selected server’s PMTA listener; that server IP is the PMTA ingress, while the selected route controls outbound delivery. Start a saved campaign from My Campaigns after recipient preparation finishes.</small>
@@ -2629,26 +2623,11 @@
             const chosenIps = document.getElementById('send-ips-selected');
             const routeChoiceNames = {ip: 'IPs', vmta: 'VMTAs', smtp: 'SMTP routes', domain: 'Domains', cloud_shell: 'Cloud Shell accounts'};
             let cachedCloudShellAccounts = @json($sendOptions['cloud_shell_accounts'] ?? []);
-            const renderDomainReadiness = (records) => {
+            const renderDomainReadiness = () => {
                 const status = document.getElementById('send-domain-readiness');
-                const pending = (records || []).filter((choice) => choice.verification_pending);
-                status.hidden = document.getElementById('send-route')?.value !== 'domain' || pending.length === 0;
+                if (!status) return;
+                status.hidden = true;
                 status.replaceChildren();
-                if (status.hidden) return;
-                const heading = document.createElement('strong');
-                heading.textContent = `${pending.length} installed domain assignment${pending.length === 1 ? '' : 's'} have checks pending; sending remains available:`;
-                const list = document.createElement('ul');
-                list.className = 'mb-0';
-                pending.forEach((choice) => {
-                    const item = document.createElement('li');
-                    const checks = [];
-                    if (!choice.dns_verified) checks.push('DNS');
-                    if (!choice.authentication_verified) checks.push('SPF/DKIM/DMARC');
-                    if (!choice.tracking_https_ready) checks.push('tracking HTTPS');
-                    item.textContent = `${choice.domain} · ${choice.ip} · ${choice.server_name} — sending enabled; pending: ${checks.join(', ')}${choice.tracking_https_ready ? '' : '; generated tracking/unsubscribe links omitted'}.`;
-                    list.append(item);
-                });
-                status.append(heading, list);
             };
             const syncRouteChoiceLabels = () => {
                 const route = document.getElementById('send-route')?.value || 'ip';

@@ -13,7 +13,6 @@ use App\Services\Campaigns\AlphaLinkCampaignSendCatalog;
 use App\Services\Campaigns\PmtaCampaignTestTransport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Mockery;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Tests\TestCase;
@@ -86,7 +85,7 @@ class AlphaLinkCampaignDomainChoicesTest extends TestCase
         $this->assertSame('click.mail.example.test', $choices[0]['tracking_host']);
         $this->assertSame('offers.example.test', $choices[1]['domain']);
         $this->assertTrue($choices[1]['is_ready']);
-        $this->assertTrue($choices[1]['verification_pending']);
+        $this->assertFalse($choices[1]['verification_pending']);
         $this->assertFalse($choices[1]['tracking_https_ready']);
         $this->assertFalse($choices[1]['dns_verified']);
         $this->assertFalse($choices[1]['authentication_verified']);

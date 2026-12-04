@@ -26,7 +26,10 @@ class AlphaLinkCentos9NginxRuntimeRepair
             .'dnf_tail=$(tail -n 6 "$dnf_log" 2>/dev/null | tr "\n" " " | sed "s/[[:space:]]\\+/ /g" | cut -c1-350); '
             .'printf "ALPHALINK_NGINX_DIAG_RPM=%s\nALPHALINK_NGINX_DIAG_FILES=mime.types:%s,nginx.conf:%s\nALPHALINK_NGINX_DIAG_DNF=%s\nALPHALINK_NGINX_RUNTIME_MISSING" "$rpm_state" "$mime_state" "$conf_state" "$dnf_tail"; '
             .'}; '
-            .'if dnf -y reinstall nginx >>"$dnf_log" 2>&1 && test -s /etc/nginx/mime.types; then '
+            .'reinstall_pkgs="nginx"; '
+            .'rpm -q nginx-core >/dev/null 2>&1 && reinstall_pkgs="$reinstall_pkgs nginx-core"; '
+            .'rpm -q nginx-filesystem >/dev/null 2>&1 && reinstall_pkgs="$reinstall_pkgs nginx-filesystem"; '
+            .'if dnf -y reinstall $reinstall_pkgs >>"$dnf_log" 2>&1 && test -s /etc/nginx/mime.types; then '
             .'restore_alphalink_nginx_config; command -v restorecon >/dev/null 2>&1 && restorecon -RF /etc/nginx >/dev/null 2>&1 || true; '
             .'if test -s /etc/nginx/nginx.conf && test -s /etc/nginx/mime.types; then rm -rf "$repair_dir" "$dnf_log"; printf ALPHALINK_NGINX_RUNTIME_READY; else emit_nginx_diag; rm -rf "$repair_dir" "$dnf_log"; fi; '
             .'else restore_alphalink_nginx_config; emit_nginx_diag; rm -rf "$repair_dir" "$dnf_log"; fi; fi';

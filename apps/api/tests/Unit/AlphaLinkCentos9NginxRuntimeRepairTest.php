@@ -7,6 +7,15 @@ use PHPUnit\Framework\TestCase;
 
 class AlphaLinkCentos9NginxRuntimeRepairTest extends TestCase
 {
+    public function test_repair_command_reinstalls_nginx_core_and_filesystem_when_present(): void
+    {
+        $command = (new AlphaLinkCentos9NginxRuntimeRepair)->command();
+
+        $this->assertStringContainsString('nginx-core', $command);
+        $this->assertStringContainsString('nginx-filesystem', $command);
+        $this->assertStringContainsString('dnf -y reinstall $reinstall_pkgs', $command);
+    }
+
     public function test_formats_structured_nginx_diagnostics_into_failure_message(): void
     {
         $repair = new AlphaLinkCentos9NginxRuntimeRepair;

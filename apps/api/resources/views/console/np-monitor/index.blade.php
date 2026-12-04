@@ -454,10 +454,8 @@
                                     <td data-col-uptime="{{ $server->getKey() }}">—</td>
                                     <td onclick="event.stopPropagation();">
                                         <div class="d-flex" style="gap: 4px;">
-                                            <button type="button" class="pmta-btn" title="Pause All" data-one-act="{{ $server->getKey() }}:pause_all"><i class="fas fa-pause"></i></button>
-                                            <button type="button" class="pmta-btn" title="Resume All" data-one-act="{{ $server->getKey() }}:resume_all"><i class="fas fa-play"></i></button>
-                                            <button type="button" class="pmta-btn" title="Schedule / Flush" data-one-act="{{ $server->getKey() }}:flush"><i class="fas fa-bolt"></i></button>
-                                            <button type="button" class="pmta-btn" title="Restart MTA" data-one-act="{{ $server->getKey() }}:restart"><i class="fas fa-redo"></i></button>
+                                            <button type="button" class="pmta-btn" title="Overview" data-row-inspect="{{ $server->getKey() }}:overview"><i class="fas fa-chart-bar"></i></button>
+                                            <button type="button" class="pmta-btn" title="Logs" data-row-inspect="{{ $server->getKey() }}:logs"><i class="fas fa-terminal"></i></button>
                                         </div>
                                     </td>
                                 </tr>
@@ -482,8 +480,8 @@
                         </div>
                     </div>
                     <div class="d-flex align-items-center flex-wrap" style="gap: 6px;">
-                        <button type="button" class="pmta-btn np-det-action" data-action="pause_all"><i class="fas fa-pause"></i> Pause</button>
-                        <button type="button" class="pmta-btn np-det-action" data-action="resume_all"><i class="fas fa-play"></i> Resume</button>
+                        <button type="button" class="pmta-btn np-det-action" id="det-btn-pause" data-action="pause_all"><i class="fas fa-pause"></i> Pause</button>
+                        <button type="button" class="pmta-btn np-det-action" id="det-btn-resume" data-action="resume_all"><i class="fas fa-play"></i> Resume</button>
                         <button type="button" class="pmta-btn np-det-action" data-action="flush"><i class="fas fa-bolt"></i> Schedule / Flush</button>
                         <button type="button" class="pmta-btn np-det-action" data-action="delete_deferred"><i class="fas fa-trash-alt"></i> Delete Deferred</button>
                         <button type="button" class="pmta-btn np-det-action" data-action="reset"><i class="fas fa-undo"></i> Reset</button>
@@ -491,6 +489,10 @@
                         <button type="button" class="pmta-btn np-det-action" data-action="restart"><i class="fas fa-redo"></i> Restart MTA</button>
                     </div>
                 </div>
+                <div id="det-paused-banner" class="d-none px-3 py-2 font-w700 small" style="background: #fef08a; color: #854d0e; border-bottom: 1px solid #eab308;">
+                    <i class="fas fa-pause-circle mr-1"></i> DELIVERY PAUSED — All outbound mail on this server is held. Click <strong>Resume</strong> to release and deliver.
+                </div>
+                <div id="det-action-msg" class="d-none px-3 py-2 small font-w700" style="border-bottom: 1px solid #dce4ee;"></div>
 
                 <div class="pmta-subtabs" id="np-subtabs">
                     <button type="button" class="pmta-subtab active" data-tab="overview"><i class="fas fa-chart-bar"></i> Overview</button>
@@ -788,8 +790,21 @@
                 const st = data.status;
                 const online = st.postfix === 'active';
                 const paused = Boolean(st.all_paused);
-                document.querySelector('#det-badge').textContent = !online ? 'Stopped' : (paused ? 'Paused' : 'Online');
-                document.querySelector('#det-badge').className = `badge badge-${!online ? 'danger' : (paused ? 'warning' : 'success')}`;
+                document.querySelector('#det-badge').textContent = !online ? 'STOPPED' : (paused ? 'PAUSED' : 'ONLINE');
+                document.querySelector('#det-badge').className = `badge badge-${!online ? 'danger' : (paused ? 'warning text-dark' : 'success')}`;
+                document.querySelector('#det-paused-banner')?.classList.toggle('d-none', !paused);
+                const pBtn = document.querySelector('#det-btn-pause');
+                const rBtn = document.querySelector('#det-btn-resume');
+                if (pBtn) {
+                    pBtn.style.background = paused ? '#fef08a' : '';
+                    pBtn.style.borderColor = paused ? '#eab308' : '';
+                    pBtn.style.color = paused ? '#854d0e' : '';
+                }
+                if (rBtn) {
+                    rBtn.style.background = paused ? '#16a34a' : '';
+                    rBtn.style.borderColor = paused ? '#16a34a' : '';
+                    rBtn.style.color = paused ? '#ffffff' : '';
+                }
                 document.querySelector('#det-dkim').textContent = `DKIM: ${(st.opendkim ?? 'unknown').toUpperCase()}`;
                 document.querySelector('#det-dkim').className = `badge badge-${st.opendkim === 'active' ? 'success' : 'secondary'}`;
                 document.querySelector('#det-sub').textContent = `IP: ${srv.ip} | Postfix ${st.version ?? ''} | OS: ${st.os ?? 'Linux'} | Uptime: ${st.uptime ?? '—'}`;
@@ -931,8 +946,8 @@
                     const online = st.postfix === 'active';
                     const paused = Boolean(st.all_paused);
                     document.querySelector(`[data-col-status="${serverId}"]`).innerHTML = !online
-                        ? `<span class="pmta-dot pmta-dot-off"></span>Stopped`
-                        : (paused ? `<span class="pmta-dot" style="background:#eab308;"></span>Paused` : `<span class="pmta-dot pmta-dot-on"></span>Online`);
+                        ? `<span class="badge badge-danger">STOPPED</span>`
+                        : (paused ? `<span class="badge badge-warning text-dark font-w700">PAUSED</span>` : `<span class="badge badge-success">ONLINE</span>`);
                     document.querySelector(`[data-col-in="${serverId}"]`).textContent = (tr.in ?? 0).toLocaleString();
                     document.querySelector(`[data-col-out="${serverId}"]`).textContent = sent.toLocaleString();
                     document.querySelector(`[data-col-q="${serverId}"]`).textContent = (q.total ?? 0).toLocaleString();
@@ -949,18 +964,30 @@
             }
 
             async function serverAction(serverId, action, target = '') {
+                const detMsg = document.querySelector('#det-action-msg');
+                const setDetMsg = (msg, ok) => {
+                    if (!detMsg) return;
+                    detMsg.className = `px-3 py-2 small font-w700 alert-${ok === null ? 'info' : (ok ? 'success' : 'danger')}`;
+                    detMsg.textContent = msg;
+                };
                 try {
                     notify(`Executing ${action}...`, 'info');
+                    setDetMsg(`Executing ${action}...`, null);
                     const res = await fetch(`/app/workspaces/${workspaceId}/np-monitor/servers/${serverId}/action`, {
                         method: 'POST',
                         headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
                         body: JSON.stringify({ action, target }),
                     });
                     const body = await res.json().catch(() => ({ ok: false, message: `HTTP ${res.status}` }));
-                    notify(body.data?.message ?? body.message ?? `HTTP ${res.status}`, (res.ok && body.ok) ? 'success' : 'danger');
-                    loadServer(serverId);
+                    const msg = body.data?.message ?? body.message ?? `HTTP ${res.status}`;
+                    const ok = Boolean(res.ok && body.ok);
+                    notify(msg, ok ? 'success' : 'danger');
+                    setDetMsg(msg, ok);
+                    await loadServer(serverId);
                 } catch (err) {
-                    notify(`Action failed: ${err?.message ?? 'Network error'}`, 'danger');
+                    const msg = `Action failed: ${err?.message ?? 'Network error'}`;
+                    notify(msg, 'danger');
+                    setDetMsg(msg, false);
                 }
             }
 
@@ -972,10 +999,14 @@
                 });
             });
 
-            document.querySelectorAll('[data-one-act]').forEach((btn) => {
+            document.querySelectorAll('[data-row-inspect]').forEach((btn) => {
                 btn.addEventListener('click', () => {
-                    const [sid, act] = btn.dataset.oneAct.split(':');
-                    serverAction(sid, act);
+                    const [sid, tab] = btn.dataset.rowInspect.split(':');
+                    selectedId = sid;
+                    document.querySelectorAll('[data-srv-row]').forEach((r) => r.classList.toggle('selected-row', r.dataset.srvRow === sid));
+                    setTab(tab);
+                    renderDetail();
+                    document.querySelector('#np-detail-panel')?.scrollIntoView({ behavior: 'smooth' });
                 });
             });
 

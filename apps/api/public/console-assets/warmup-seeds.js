@@ -81,10 +81,11 @@
                     { title: 'created at', data: 'created_at' },
                     { title: 'actions', data: 'id', searchable: false, orderable: false, render: (id, type, row) => {
                         if (!canManageSeeds) return '';
+                        const viewEmails = '<a href="' + escapeHtml(listRoot.dataset.showUrlTemplate.replace('__SEED_ID__', encodeURIComponent(row.id))) + '" class="btn btn-primary btn-sm" title="EDIT / DELETE EMAILS" aria-label="Manage seed emails"><i class="fas fa-envelope-open-text" aria-hidden="true"></i></a> ';
                         const add = '<button data-id="' + escapeHtml(id) + '" class="btn btn-info btn-sm seed-email-add" title="ADD EMAILS" aria-label="Add emails"><i class="fas fa-plus" aria-hidden="true"></i></button> ';
                         const status = '<button data-id="' + escapeHtml(id) + '" data-status="' + (row.is_active ? '0' : '1') + '" class="btn btn-' + (row.is_active ? 'warning' : 'success') + ' btn-sm seed-status" title="' + (row.is_active ? 'DISABLE LIST' : 'ENABLE LIST') + '" aria-label="' + (row.is_active ? 'Disable list' : 'Enable list') + '"><i class="fas ' + (row.is_active ? 'fa-times' : 'fa-check') + '" aria-hidden="true"></i></button> ';
                         const remove = row.can_delete ? '<button data-id="' + escapeHtml(id) + '" class="btn btn-danger btn-sm seed-remove" title="REMOVE LIST" aria-label="Remove list"><i class="fas fa-trash" aria-hidden="true"></i></button>' : '';
-                        return add + status + remove;
+                        return viewEmails + add + status + remove;
                     } },
                 ],
             });
@@ -225,7 +226,7 @@
                 { title: 'email', data: 'email', render: (value) => escapeHtml(value) },
                 { title: 'created at', data: 'created_at' },
                 { title: 'updated at', data: 'updated_at' },
-                { title: 'actions', data: 'id', defaultContent: '', orderable: false, searchable: false, render: (id) => '<button class="btn btn-sm btn-warning seed-email-edit" data-id="' + escapeHtml(id) + '" aria-label="Edit email"><i class="fas fa-edit" aria-hidden="true"></i></button>' },
+                { title: 'actions', data: 'id', defaultContent: '', orderable: false, searchable: false, render: (id) => '<button class="btn btn-sm btn-warning seed-email-edit mr-1" data-id="' + escapeHtml(id) + '" title="Edit email" aria-label="Edit email"><i class="fas fa-edit" aria-hidden="true"></i></button><button class="btn btn-sm btn-danger seed-email-delete" data-id="' + escapeHtml(id) + '" title="Delete email" aria-label="Delete email"><i class="fas fa-trash" aria-hidden="true"></i></button>' },
             ],
         });
 
@@ -247,6 +248,24 @@
         }
 
         tableElement.addEventListener('click', async (event) => {
+            const deleteButton = event.target.closest('.seed-email-delete');
+            if (deleteButton) {
+                const emailId = deleteButton.dataset.id;
+                if (!emailId || !await confirmAction('Delete this seed email?', 'This email address will be removed from this seed list.', 'Delete')) {
+                    return;
+                }
+                deleteButton.disabled = true;
+                try {
+                    const result = await requestJson(emailsRoot.dataset.deleteUrl, 'DELETE', { ids: [emailId] });
+                    toast(result.data, 'success');
+                    grid.ajax.reload(null, false);
+                } catch (failure) {
+                    toast(failure.message, 'danger');
+                } finally {
+                    deleteButton.disabled = false;
+                }
+                return;
+            }
             const button = event.target.closest('.seed-email-edit');
             if (!button) {
                 return;

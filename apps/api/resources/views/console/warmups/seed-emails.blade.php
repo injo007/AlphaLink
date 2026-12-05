@@ -12,6 +12,7 @@
         <div class="block-header">
             <h3 class="block-title">Seed List Emails <span class="text-info">{{ $seedList->id }} - {{ $seedList->name }}</span></h3>
             <div class="block-options d-flex align-items-center" style="gap: 8px;">
+                <a href="{{ route('console.warmups.seeds.bounced.index', $workspace->id) }}" class="btn btn-sm btn-danger"><i class="fas fa-ban mr-1"></i> Bounced Seed Emails</a>
                 <a href="{{ route('console.warmups.seeds.index', $workspace->id) }}" class="btn btn-sm btn-alt-secondary"><i class="fas fa-arrow-left mr-1"></i> Back to Seeds</a>
                 <button type="button" class="btn-block-option" data-toggle="block-option" data-action="fullscreen_toggle" aria-label="Toggle fullscreen"><i class="fas fa-expand-arrows-alt" aria-hidden="true"></i></button>
             </div>

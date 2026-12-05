@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ManagedServer;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceSeedBouncedEmail;
 use App\Models\WorkspaceSeedEmail;
 use App\Models\WorkspaceSeedList;
 use App\Services\Authorization\WorkspaceAccess;
@@ -14,6 +15,7 @@ use App\Services\WorkspaceSeedListAction;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -236,7 +238,7 @@ class WorkspaceSeedListConsoleController extends Controller
     public function editEmailForm(Request $request, string $workspace, int $email): View
     {
         $workspace = $this->workspaceFor($request->user(), $workspace);
-        $seedEmail = $this->ownedEmail($request->user(), $workspace, $email);
+        $seedEmail = $this->accessibleEmail($request->user(), $workspace, $email);
 
         return view('console.warmups.partials.seed-email-edit', [
             'workspace' => $workspace,
@@ -247,7 +249,7 @@ class WorkspaceSeedListConsoleController extends Controller
     public function updateEmail(Request $request, string $workspace, int $email): JsonResponse
     {
         $workspace = $this->workspaceFor($request->user(), $workspace);
-        $seedEmail = $this->ownedEmail($request->user(), $workspace, $email);
+        $seedEmail = $this->accessibleEmail($request->user(), $workspace, $email);
         $data = $request->validate(['email' => ['required', 'string', 'min:4', 'max:255']]);
         $seedEmail->fill($data)->save();
 
@@ -257,16 +259,150 @@ class WorkspaceSeedListConsoleController extends Controller
     public function removeEmails(Request $request, string $workspace, int $seed, WorkspaceSeedListAction $action): JsonResponse
     {
         $workspace = $this->workspaceFor($request->user(), $workspace);
-        $seedList = $this->ownedSeedList($request->user(), $workspace, $seed);
-        $data = $request->validate(['ids' => ['required', 'array', 'min:1'], 'ids.*' => ['integer', 'distinct']]);
-        $result = $action->removeEmails($seedList, $data['ids']);
+        $seedList = $this->accessibleSeedList($request->user(), $workspace, $seed);
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'distinct'],
+            'save_bounced' => ['sometimes', 'boolean'],
+            'reason' => ['sometimes', 'nullable', 'string', 'max:255'],
+        ]);
+        $saveBounced = (bool) ($data['save_bounced'] ?? false);
+        $result = $action->removeEmails($seedList, $data['ids'], $saveBounced, $data['reason'] ?? null);
 
-        return response()->json(['data' => $result ? 'Removed '.$result : 'Failed removed '.$result], $result ? 200 : 400);
+        return response()->json([
+            'data' => $result
+                ? ($saveBounced ? "Saved {$result} to Bounced & removed from list" : "Removed {$result}")
+                : 'Failed removed '.$result,
+        ], $result ? 200 : 400);
+    }
+
+    public function bouncedIndex(Request $request, string $workspace): View|JsonResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        if (! $request->wantsJson()) {
+            $servers = ManagedServer::query()
+                ->where('workspace_id', $workspace->getKey())
+                ->where('is_active', true)
+                ->where('is_installed', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'ip_address', 'mta_engine']);
+
+            return view('console.warmups.seed-bounced', [
+                'workspace' => $workspace,
+                'servers' => $servers,
+            ]);
+        }
+
+        $rows = WorkspaceSeedBouncedEmail::query()
+            ->where('workspace_id', $workspace->getKey())
+            ->orderByDesc('bounced_at')
+            ->orderByDesc('id')
+            ->limit(2000)
+            ->get()
+            ->map(static fn (WorkspaceSeedBouncedEmail $row): array => [
+                'id' => $row->id,
+                'email' => $row->email,
+                'seed_list_name' => $row->seed_list_name ?? '—',
+                'server_name' => $row->server_name ?? '—',
+                'source' => $row->source,
+                'reason' => $row->reason ?? '—',
+                'bounced_at' => $row->bounced_at?->format('Y-m-d H:i:s') ?? $row->created_at?->format('Y-m-d H:i:s') ?? '—',
+            ]);
+
+        return response()->json(['ok' => true, 'data' => $rows]);
+    }
+
+    public function bouncedStore(Request $request, string $workspace, WorkspaceSeedListAction $action): JsonResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $data = $request->validate([
+            'emails' => ['required', 'string', 'max:200000'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+        $emails = preg_split('/[\r\n,;]+/', $data['emails']) ?: [];
+        $saved = $action->recordBouncedEmails(
+            (string) $workspace->getKey(),
+            $emails,
+            'manual_add',
+            null,
+            null,
+            $data['reason'] ?? 'Added manually to Bounced Seed Emails',
+        );
+        $removed = WorkspaceSeedEmail::query()
+            ->whereHas('seedList', fn (Builder $q) => $q->where('workspace_id', $workspace->getKey()))
+            ->whereIn('email', array_map(static fn (string $e): string => strtolower(trim($e)), $emails))
+            ->delete();
+
+        return response()->json([
+            'ok' => true,
+            'data' => "Saved {$saved} bounced email(s) and removed {$removed} matching email(s) from active seed lists.",
+        ]);
+    }
+
+    public function bouncedDestroy(Request $request, string $workspace): JsonResponse
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $data = $request->validate([
+            'ids' => ['sometimes', 'array'],
+            'ids.*' => ['integer'],
+            'all' => ['sometimes', 'boolean'],
+        ]);
+        $q = WorkspaceSeedBouncedEmail::query()->where('workspace_id', $workspace->getKey());
+        if (! (bool) ($data['all'] ?? false)) {
+            $ids = $data['ids'] ?? [];
+            if ($ids === []) {
+                return response()->json(['ok' => false, 'message' => 'Select at least one bounced email.'], 422);
+            }
+            $q->whereIn('id', $ids);
+        }
+        $deleted = $q->delete();
+
+        return response()->json(['ok' => true, 'data' => "Removed {$deleted} bounced email(s)."]);
+    }
+
+    public function bouncedExport(Request $request, string $workspace): Response
+    {
+        $workspace = $this->workspaceFor($request->user(), $workspace);
+        $emails = WorkspaceSeedBouncedEmail::query()
+            ->where('workspace_id', $workspace->getKey())
+            ->orderBy('email')
+            ->pluck('email')
+            ->implode("\n");
+
+        return response($emails."\n", 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="bounced-seed-emails.txt"',
+        ]);
     }
 
     private function seedListForWorkspace(Workspace $workspace, int $seed): WorkspaceSeedList
     {
         return WorkspaceSeedList::query()->where('workspace_id', $workspace->getKey())->whereKey($seed)->firstOrFail();
+    }
+
+    private function accessibleSeedList(User $user, Workspace $workspace, int $seed): WorkspaceSeedList
+    {
+        $canManageAll = in_array($workspace->pivot?->role, ['owner', 'admin'], true)
+            || $user->hasPermission('seed_lists.manage');
+
+        return $canManageAll
+            ? $this->seedListForWorkspace($workspace, $seed)
+            : $this->ownedSeedList($user, $workspace, $seed);
+    }
+
+    private function accessibleEmail(User $user, Workspace $workspace, int $email): WorkspaceSeedEmail
+    {
+        $canManageAll = in_array($workspace->pivot?->role, ['owner', 'admin'], true)
+            || $user->hasPermission('seed_lists.manage');
+
+        if ($canManageAll) {
+            return WorkspaceSeedEmail::query()
+                ->whereKey($email)
+                ->whereHas('seedList', fn (Builder $query) => $query->where('workspace_id', $workspace->getKey()))
+                ->firstOrFail();
+        }
+
+        return $this->ownedEmail($user, $workspace, $email);
     }
 
     private function ownedSeedList(User $user, Workspace $workspace, int $seed): WorkspaceSeedList

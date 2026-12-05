@@ -19,7 +19,10 @@
     <section class="block block-rounded">
         <div class="block-header">
             <h3 class="block-title">Seeds</h3>
-            <div class="block-options"><button type="button" class="btn-block-option" data-toggle="block-option" data-action="fullscreen_toggle" aria-label="Toggle fullscreen"><i class="fas fa-expand-arrows-alt" aria-hidden="true"></i></button></div>
+            <div class="block-options d-flex align-items-center" style="gap: 8px;">
+                <a href="{{ route('console.warmups.seeds.bounced.index', $workspace->id) }}" class="btn btn-sm btn-danger"><i class="fas fa-ban mr-1"></i> Bounced Seed Emails</a>
+                <button type="button" class="btn-block-option" data-toggle="block-option" data-action="fullscreen_toggle" aria-label="Toggle fullscreen"><i class="fas fa-expand-arrows-alt" aria-hidden="true"></i></button>
+            </div>
         </div>
         <div class="block-content block-content-full">
             <div id="warmup-seeds-message" class="alert alert-warning py-2" role="status" aria-live="polite" hidden></div>

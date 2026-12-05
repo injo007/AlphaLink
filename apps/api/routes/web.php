@@ -230,6 +230,10 @@ Route::middleware(['auth', 'active', 'auth.session'])->group(function (): void {
     Route::post('/app/workspaces/{workspace}/warmups/seeds', [WorkspaceSeedListConsoleController::class, 'store'])->middleware('throttle:10,1')->name('console.warmups.seeds.store');
     Route::get('/app/workspaces/{workspace}/warmups/seeds/clean', [WorkspaceSeedListConsoleController::class, 'cleanForm'])->name('console.warmups.seeds.clean.form');
     Route::post('/app/workspaces/{workspace}/warmups/seeds/clean', [WorkspaceSeedListConsoleController::class, 'clean'])->middleware('throttle:5,1')->name('console.warmups.seeds.clean');
+    Route::get('/app/workspaces/{workspace}/warmups/seeds/bounced', [WorkspaceSeedListConsoleController::class, 'bouncedIndex'])->name('console.warmups.seeds.bounced.index');
+    Route::post('/app/workspaces/{workspace}/warmups/seeds/bounced', [WorkspaceSeedListConsoleController::class, 'bouncedStore'])->middleware('throttle:10,1')->name('console.warmups.seeds.bounced.store');
+    Route::delete('/app/workspaces/{workspace}/warmups/seeds/bounced', [WorkspaceSeedListConsoleController::class, 'bouncedDestroy'])->middleware('throttle:10,1')->name('console.warmups.seeds.bounced.destroy');
+    Route::get('/app/workspaces/{workspace}/warmups/seeds/bounced/export', [WorkspaceSeedListConsoleController::class, 'bouncedExport'])->name('console.warmups.seeds.bounced.export');
     Route::get('/app/workspaces/{workspace}/warmups/seeds/load', [WorkspaceSeedListConsoleController::class, 'loadEmails'])->name('console.warmups.seeds.load');
     Route::get('/app/workspaces/{workspace}/warmups/seeds/{seed}/upload', [WorkspaceSeedListConsoleController::class, 'uploadForm'])->whereNumber('seed')->name('console.warmups.seeds.upload-form');
     Route::post('/app/workspaces/{workspace}/warmups/seeds/{seed}/upload', [WorkspaceSeedListConsoleController::class, 'upload'])->whereNumber('seed')->middleware('throttle:10,1')->name('console.warmups.seeds.upload');

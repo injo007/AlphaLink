@@ -226,7 +226,7 @@
                 { title: 'email', data: 'email', render: (value) => escapeHtml(value) },
                 { title: 'created at', data: 'created_at' },
                 { title: 'updated at', data: 'updated_at' },
-                { title: 'actions', data: 'id', defaultContent: '', orderable: false, searchable: false, render: (id) => '<button class="btn btn-sm btn-warning seed-email-edit mr-1" data-id="' + escapeHtml(id) + '" title="Edit email" aria-label="Edit email"><i class="fas fa-edit" aria-hidden="true"></i></button><button class="btn btn-sm btn-danger seed-email-delete" data-id="' + escapeHtml(id) + '" title="Delete email" aria-label="Delete email"><i class="fas fa-trash" aria-hidden="true"></i></button>' },
+                { title: 'actions', data: 'id', defaultContent: '', orderable: false, searchable: false, render: (id) => '<button class="btn btn-sm btn-warning seed-email-edit mr-1" data-id="' + escapeHtml(id) + '" title="Edit email" aria-label="Edit email"><i class="fas fa-edit" aria-hidden="true"></i></button><button class="btn btn-sm btn-secondary seed-email-bounce mr-1" data-id="' + escapeHtml(id) + '" title="Save to Bounced & Remove" aria-label="Save to Bounced and remove"><i class="fas fa-ban" aria-hidden="true"></i></button><button class="btn btn-sm btn-danger seed-email-delete" data-id="' + escapeHtml(id) + '" title="Delete email" aria-label="Delete email"><i class="fas fa-trash" aria-hidden="true"></i></button>' },
             ],
         });
 
@@ -248,6 +248,24 @@
         }
 
         tableElement.addEventListener('click', async (event) => {
+            const bounceButton = event.target.closest('.seed-email-bounce');
+            if (bounceButton) {
+                const emailId = bounceButton.dataset.id;
+                if (!emailId || !await confirmAction('Save to Bounced & Remove?', 'This email will be saved to Bounced Seed Emails (blocked from future uploads) and removed from this list.', 'Save & Remove')) {
+                    return;
+                }
+                bounceButton.disabled = true;
+                try {
+                    const result = await requestJson(emailsRoot.dataset.deleteUrl, 'DELETE', { ids: [emailId], save_bounced: true });
+                    toast(result.data, 'success');
+                    grid.ajax.reload(null, false);
+                } catch (failure) {
+                    toast(failure.message, 'danger');
+                } finally {
+                    bounceButton.disabled = false;
+                }
+                return;
+            }
             const deleteButton = event.target.closest('.seed-email-delete');
             if (deleteButton) {
                 const emailId = deleteButton.dataset.id;

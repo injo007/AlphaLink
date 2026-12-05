@@ -858,7 +858,6 @@
                         }
                         setQeFeedback(data.message || 'Warmup updated without interrupting the send.', 'success');
                         window.AlphaLinkToast?.show(data.message || 'Warmup updated without interrupting the send.', 'success');
-                        setTimeout(() => window.location.reload(), 650);
                     } catch (err) {
                         setQeFeedback(err instanceof Error ? err.message : 'Failed to save warmup settings.', 'danger');
                     } finally {

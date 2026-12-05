@@ -301,6 +301,7 @@ import urllib.parse
 
 TOKEN = "{$escapedToken}"
 HOLD_FILE = "/etc/postfix/np_hold_domains"
+RESET_FILE = "/etc/postfix/np_stats_reset_at"
 
 def run_cmd(cmd):
     p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -462,7 +463,23 @@ def get_traffic_and_domains(items, paused):
                 row[q] += 1
 
     if os.path.exists(log_path):
-        rc, out, _ = run_cmd(["tail", "-n", "3000", log_path])
+        offset = 0
+        if os.path.exists(RESET_FILE):
+            try:
+                with open(RESET_FILE, "r", encoding="utf-8") as rf:
+                    offset = int(rf.read().strip() or "0")
+            except Exception:
+                offset = 0
+        fsize = os.path.getsize(log_path)
+        if offset > 0 and fsize >= offset:
+            with open(log_path, "r", encoding="utf-8", errors="ignore") as lf:
+                lf.seek(offset)
+                out = lf.read()
+        elif offset > 0 and fsize < offset:
+            with open(log_path, "r", encoding="utf-8", errors="ignore") as lf:
+                out = lf.read()
+        else:
+            rc, out, _ = run_cmd(["tail", "-n", "3000", log_path])
         in_re = re.compile(r"postfix/qmgr\[\d+\]:\s+\S+:\s+from=<")
         out_re = re.compile(r"postfix/smtp\[\d+\]:\s+\S+:\s+to=<([^>]*)>.*?status=(\S+)")
         now = datetime.datetime.now()
@@ -615,8 +632,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         target = str(data.get("target", "")).strip()
 
         if action == "flush":
+            run_cmd(["postconf", "-e", "smtp_destination_rate_delay=0s", "smtp_destination_concurrency_limit=50", "initial_destination_concurrency=20", "default_destination_concurrency_limit=50"])
+            run_cmd(["postfix", "reload"])
             rc, out, err = run_cmd(["postqueue", "-f"])
-            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "Queue flushed").strip()})
+            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "Queue scheduled at max server power").strip()})
         if action == "pause_all":
             transports = ["smtp", "relay"] + [v["name"] for v in get_virtual_mtas()]
             run_cmd(["postconf", "-e", "defer_transports=" + " ".join(sorted(set(transports)))])
@@ -647,7 +666,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "Deferred queue cleared").strip()})
         if action == "delete_all":
             rc, out, err = run_cmd(["postsuper", "-d", "ALL"])
-            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "All queues cleared").strip()})
+            run_cmd(["postsuper", "-d", "ALL", "deferred"])
+            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "All queued emails cleared").strip()})
         if action == "delete_id" and re.match(r"^[A-Za-z0-9]+$", target):
             rc, out, err = run_cmd(["postsuper", "-d", target])
             return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or f"Deleted {target}").strip()})
@@ -702,6 +722,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             run_cmd(["postqueue", "-s", target])
             return self._json(200, {"ok": True, "message": f"Resumed delivery for {target}"})
         if action == "reset":
+            log_path = "/var/log/maillog" if os.path.exists("/var/log/maillog") else "/var/log/mail.log"
+            offset = os.path.getsize(log_path) if os.path.exists(log_path) else 0
+            with open(RESET_FILE, "w", encoding="utf-8") as rf:
+                rf.write(str(offset))
             run_cmd(["postconf", "-e", "defer_transports="])
             with open(HOLD_FILE, "w", encoding="utf-8") as f:
                 f.write("")
@@ -709,7 +733,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             run_cmd(["postsuper", "-H", "ALL"])
             run_cmd(["postfix", "reload"])
             rc, out, err = run_cmd(["postqueue", "-f"])
-            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": "NP holds cleared, deferred transports reset, and queue flushed"})
+            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": "Traffic counters reset to 0, holds cleared, and queue flushed"})
         if action == "restart":
             run_cmd(["systemctl", "restart", "opendkim"])
             rc, out, err = run_cmd(["systemctl", "restart", "postfix"])

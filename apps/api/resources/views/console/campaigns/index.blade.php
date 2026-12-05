@@ -2295,7 +2295,9 @@
                         }
                         if (!['planned', 'running'].includes(result.state)) {
                             progress.removeAttribute('data-campaign-send-progress');
-                            window.setTimeout(() => window.location.reload(), 1200);
+                            if (!document.querySelector('.modal.show')) {
+                                window.setTimeout(() => window.location.reload(), 1200);
+                            }
                         }
                     } catch (_) {
                         // A missed refresh does not affect the queued send.
@@ -2900,7 +2902,6 @@
                         }
                         setQeFeedback(data.message || 'Campaign updated without interrupting the send.', 'success');
                         window.AlphaLinkToast?.show(data.message || 'Campaign updated without interrupting the send.', 'success');
-                        setTimeout(() => window.location.reload(), 650);
                     } catch (err) {
                         setQeFeedback(err instanceof Error ? err.message : 'Failed to save campaign settings.', 'danger');
                     } finally {

@@ -470,7 +470,7 @@
             </div>
 
             {{-- Per-Server Live Traffic Totals Grid --}}
-            <div class="pmta-panel">
+            <div class="pmta-panel" id="np-all-traffic-panel">
                 <div class="pmta-panel-head">
                     <div class="font-w700" style="font-size: 0.88rem;">
                         <i class="fas fa-exchange-alt mr-1"></i> Live Traffic Totals (Per Server)
@@ -500,6 +500,12 @@
                                         <span>Queue: <span data-tc-q="{{ $server->getKey() }}">0</span></span>
                                         <span class="text-warning">Def: <span data-tc-def="{{ $server->getKey() }}">0</span></span>
                                         <span class="text-danger">Bnc: <span data-tc-bnc="{{ $server->getKey() }}">0</span></span>
+                                    </div>
+                                    <div class="border-top">
+                                        <table class="table table-sm mb-0" style="font-size: 0.72rem;">
+                                            <thead><tr><th>Top Domains in Queue</th><th class="text-right">Recipients</th><th class="text-right">% Total</th></tr></thead>
+                                            <tbody data-tc-doms="{{ $server->getKey() }}"><tr><td colspan="3" class="text-muted text-center">Queue empty</td></tr></tbody>
+                                        </table>
                                     </div>
                                 </div>
                             </div>
@@ -1035,6 +1041,14 @@
                     setTc('q', q.total);
                     setTc('def', (q.deferred ?? 0) + (tr.out_deferred ?? 0));
                     setTc('bnc', bnc);
+                    const tcDomsEl = document.querySelector(`[data-tc-doms="${serverId}"]`);
+                    if (tcDomsEl) {
+                        const qTotal = Math.max(1, q.total ?? 0);
+                        const qDoms = (st.domains ?? []).filter((d) => (d.queued ?? 0) > 0);
+                        tcDomsEl.innerHTML = qDoms.length
+                            ? qDoms.slice(0, 6).map((d) => `<tr><td class="font-w600">${d.domain}</td><td class="text-right font-w700">${d.queued}</td><td class="text-right text-muted">${((d.queued / qTotal) * 100).toFixed(1)}%</td></tr>`).join('')
+                            : '<tr><td colspan="3" class="text-muted text-center">Queue empty</td></tr>';
+                    }
                 } catch {
                     cache[serverId] = { online: false };
                     const cell = document.querySelector(`[data-col-status="${serverId}"]`);
@@ -1103,9 +1117,30 @@
                 });
             });
 
+            function syncSelectionVisibility() {
+                const checkedIds = Array.from(document.querySelectorAll('.np-srv-check:checked')).map((c) => c.value);
+                document.querySelectorAll('[data-srv-traffic-card]').forEach((card) => {
+                    card.classList.toggle('d-none', !checkedIds.includes(card.dataset.srvTrafficCard));
+                });
+                document.querySelector('#np-all-traffic-panel')?.classList.toggle('d-none', checkedIds.length === 0);
+                document.querySelector('#np-detail-panel')?.classList.toggle('d-none', checkedIds.length === 0);
+                if (checkedIds.length > 0 && !checkedIds.includes(selectedId)) {
+                    selectedId = checkedIds[0];
+                    document.querySelectorAll('[data-srv-row]').forEach((r) => r.classList.toggle('selected-row', r.dataset.srvRow === selectedId));
+                    renderDetail();
+                }
+            }
+
+            document.querySelectorAll('.np-srv-check').forEach((chk) => {
+                chk.addEventListener('change', syncSelectionVisibility);
+            });
+
             document.querySelector('#np-check-all')?.addEventListener('change', (e) => {
                 document.querySelectorAll('.np-srv-check').forEach((c) => { c.checked = e.target.checked; });
+                syncSelectionVisibility();
             });
+
+            syncSelectionVisibility();
 
             document.querySelectorAll('[data-srv-traffic-card]').forEach((card) => {
                 card.addEventListener('click', () => {

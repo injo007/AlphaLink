@@ -2,6 +2,7 @@
 
 namespace App\Services\Campaigns;
 
+use App\Models\WorkspaceGoogleAccount;
 use Illuminate\Support\Str;
 
 /**
@@ -126,7 +127,24 @@ class AlphaLinkCampaignTagRenderer
 
     public static function formatSmtpDisplayName(?string $username, ?string $fallback = null): string
     {
+        static $fullNameCache = [];
         $source = trim((string) $username);
+        if ($source !== '' && filter_var($source, FILTER_VALIDATE_EMAIL) !== false) {
+            $key = strtolower($source);
+            if (! array_key_exists($key, $fullNameCache)) {
+                try {
+                    $fullNameCache[$key] = trim((string) WorkspaceGoogleAccount::query()
+                        ->whereRaw('LOWER(email) = ?', [$key])
+                        ->whereNotNull('full_name')
+                        ->value('full_name'));
+                } catch (\Throwable) {
+                    $fullNameCache[$key] = '';
+                }
+            }
+            if ($fullNameCache[$key] !== '') {
+                return $fullNameCache[$key];
+            }
+        }
         if ($source === '') {
             $source = trim((string) $fallback);
         }

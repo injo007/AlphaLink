@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class WorkspaceGoogleAccount extends Model
 {
-    protected $fillable = ['workspace_id', 'project_id', 'email', 'is_active'];
+    protected $fillable = ['workspace_id', 'project_id', 'email', 'full_name', 'is_active'];
 
     protected function casts(): array
     {

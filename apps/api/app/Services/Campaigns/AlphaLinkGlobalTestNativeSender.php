@@ -241,6 +241,11 @@ class AlphaLinkGlobalTestNativeSender
                         }
                     }
 
+                    if (! $hasFromHeader && filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false) {
+                        $displayName = AlphaLinkCampaignTagRenderer::formatSmtpDisplayName($smtpCandidate, (string) ($routeTags['smtp_name'] ?? ''));
+                        $renderedHeader = rtrim($renderedHeader)."\nFrom: ".($displayName !== '' ? "{$displayName} <{$smtpCandidate}>" : $smtpCandidate);
+                    }
+
                     $jobs[] = [
                         'server' => $server,
                         'recipient' => $recipient,

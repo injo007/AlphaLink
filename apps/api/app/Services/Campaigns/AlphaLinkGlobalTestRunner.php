@@ -208,6 +208,11 @@ class AlphaLinkGlobalTestRunner
         }
 
         $renderedHeader = $this->replaceHeader($renderedHeader, 'to', $recipient);
+        if (! $hasFromHeader && filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false) {
+            $displayName = AlphaLinkCampaignTagRenderer::formatSmtpDisplayName($smtpCandidate);
+            $fromLine = $displayName !== '' ? "{$displayName} <{$smtpCandidate}>" : $smtpCandidate;
+            $renderedHeader = $this->replaceHeader($renderedHeader, 'from', $fromLine);
+        }
         $renderedHeader = $this->replaceHeader($renderedHeader, 'x-virtual-mta', $target['vmta']);
 
         return [

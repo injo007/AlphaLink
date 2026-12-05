@@ -26,7 +26,7 @@ class AlphaLinkWorkspaceDirectorySync
         }
         $accessToken = $this->accessToken((string) $config['client_email'], (string) $config['private_key'], $project->name, $tokenUri);
 
-        $emails = [];
+        $accountsByEmail = [];
         $pageToken = null;
         do {
             $query = ['customer' => 'my_customer', 'maxResults' => 500];
@@ -44,23 +44,28 @@ class AlphaLinkWorkspaceDirectorySync
             foreach ($payload['users'] ?? [] as $user) {
                 $email = strtolower(trim((string) ($user['primaryEmail'] ?? '')));
                 if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                    $emails[$email] = true;
+                    $nameObj = is_array($user['name'] ?? null) ? $user['name'] : [];
+                    $fullName = trim((string) ($nameObj['fullName'] ?? trim(((string) ($nameObj['givenName'] ?? '')).' '.((string) ($nameObj['familyName'] ?? '')))));
+                    $accountsByEmail[$email] = $fullName !== '' ? $fullName : null;
                 }
             }
             $pageToken = is_string($payload['nextPageToken'] ?? null) ? $payload['nextPageToken'] : null;
         } while ($pageToken !== null && $pageToken !== '');
 
-        $emails = array_keys($emails);
+        $emails = array_keys($accountsByEmail);
         if ($emails === []) {
             $project->accounts()->delete();
         } else {
             $project->accounts()->whereNotIn('email', $emails)->delete();
-            foreach ($emails as $email) {
-                WorkspaceGoogleAccount::query()->firstOrCreate([
+            foreach ($accountsByEmail as $email => $fullName) {
+                $record = WorkspaceGoogleAccount::query()->firstOrCreate([
                     'workspace_id' => $project->workspace_id,
                     'project_id' => $project->id,
                     'email' => $email,
-                ], ['is_active' => true]);
+                ], ['is_active' => true, 'full_name' => $fullName]);
+                if ($fullName !== null && $record->full_name !== $fullName) {
+                    $record->forceFill(['full_name' => $fullName])->save();
+                }
             }
         }
 

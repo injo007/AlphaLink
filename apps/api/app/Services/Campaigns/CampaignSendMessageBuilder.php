@@ -374,6 +374,10 @@ class CampaignSendMessageBuilder
         if (! preg_match('/^\s*to\s*:/im', $header)) {
             $header = rtrim($header)."\nTo: ".$recipient;
         }
+        if (! $hasFromHeader && filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false) {
+            $displayName = AlphaLinkCampaignTagRenderer::formatSmtpDisplayName($smtpCandidate, (string) ($choice['name'] ?? ''));
+            $header = rtrim($header)."\nFrom: ".($displayName !== '' ? "{$displayName} <{$smtpCandidate}>" : $smtpCandidate);
+        }
 
         return ['server' => $server, 'header' => $header, 'body' => $body, 'envelope_from' => $envelopeFrom, 'recipient' => $recipient, 'route' => $choice, 'unsubscribe_url' => $unsubscribeUrl, 'domain' => $domain];
     }
@@ -508,6 +512,11 @@ class CampaignSendMessageBuilder
         }
         if (! preg_match('/^\s*to\s*:/im', $header)) {
             $header = rtrim($header)."\nTo: ".$recipient;
+        }
+        $accountEmail = (string) ($account->email ?? '');
+        if (! $hasFromHeader && filter_var($accountEmail, FILTER_VALIDATE_EMAIL) !== false) {
+            $displayName = AlphaLinkCampaignTagRenderer::formatSmtpDisplayName($accountEmail, (string) ($account->name ?? ''));
+            $header = rtrim($header)."\nFrom: ".($displayName !== '' ? "{$displayName} <{$accountEmail}>" : $accountEmail);
         }
 
         return [

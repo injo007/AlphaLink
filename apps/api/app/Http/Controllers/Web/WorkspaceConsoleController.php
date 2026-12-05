@@ -2347,6 +2347,11 @@ class WorkspaceConsoleController extends Controller
                 ? ($hasFromHeader ? $fromAddress : $fallbackEnvelopeFrom)
                 : $this->campaignEmailAddress($renderedReturnPath);
 
+            if (! $hasFromHeader && filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false) {
+                $displayName = AlphaLinkCampaignTagRenderer::formatSmtpDisplayName($smtpCandidate, (string) ($ipTags['smtp_name'] ?? ''));
+                $renderedHeader = rtrim($renderedHeader)."\nFrom: ".($displayName !== '' ? "{$displayName} <{$smtpCandidate}>" : $smtpCandidate);
+            }
+
             return [
                 'header' => $renderedHeader,
                 'body' => $renderedBody,

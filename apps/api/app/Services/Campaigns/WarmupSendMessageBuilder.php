@@ -183,6 +183,9 @@ class WarmupSendMessageBuilder
         }
         if ($hasFromHeader) {
             $header = $this->setHeader($header, 'From', $this->formattedFromValue($fromValue, $fromAddress));
+        } elseif (filter_var($smtpCandidate, FILTER_VALIDATE_EMAIL) !== false) {
+            $displayName = AlphaLinkCampaignTagRenderer::formatSmtpDisplayName($smtpCandidate);
+            $header = $this->setHeader($header, 'From', $displayName !== '' ? "{$displayName} <{$smtpCandidate}>" : $smtpCandidate);
         }
         $header = $this->setHeader($header, 'Subject', $subject);
         if ($context['route'] === 'np' || $server->mta_engine === 'np') {

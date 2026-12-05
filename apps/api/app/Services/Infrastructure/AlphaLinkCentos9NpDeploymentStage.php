@@ -172,7 +172,7 @@ class AlphaLinkCentos9NpDeploymentStage
             ."/^X-AlphaLink-NP-Route:\\s*(np_[a-zA-Z0-9_]+)/ FILTER \$1:\n",
             '/etc/postfix/np_header_checks',
         );
-        $files->upload("/^X-AlphaLink-NP-Route:/ IGNORE\n", '/etc/postfix/np_smtp_header_checks');
+        $files->upload("/^X-AlphaLink-NP-Route:/ IGNORE\n/^Received:/ IGNORE\n", '/etc/postfix/np_smtp_header_checks');
         $files->upload("", '/etc/postfix/np_hold_domains');
         $commands->exec('postmap /etc/postfix/np_hold_domains');
 

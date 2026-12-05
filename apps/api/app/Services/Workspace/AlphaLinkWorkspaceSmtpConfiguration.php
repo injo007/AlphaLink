@@ -474,6 +474,7 @@ class AlphaLinkWorkspaceSmtpConfiguration
 
         $headerChecksContent = "/^X-AlphaLink-NP-Route:\\s*(np_smtp_[0-9]+)/ FILTER \$1:[127.0.0.1]:1028\n/^X-AlphaLink-NP-Route:\\s*(np_[a-zA-Z0-9_]+)/ FILTER \$1:\n";
         $session->upload($headerChecksContent, '/etc/postfix/np_header_checks');
+        $session->upload("/^X-AlphaLink-NP-Route:/ IGNORE\n/^Received:/ IGNORE\n", '/etc/postfix/np_smtp_header_checks');
 
         $cmd = sprintf(
             "(rpm -q cyrus-sasl-plain >/dev/null 2>&1 || dnf install -y cyrus-sasl-plain >/dev/null 2>&1 || true) && sed -i '/^%s$/,/^%s$/d' /etc/postfix/master.cf && cat %s >> /etc/postfix/master.cf && rm -f %s && postfix check && systemctl restart postfix && echo __NP_WORKSPACE_READY__",

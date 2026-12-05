@@ -373,7 +373,7 @@
             <div class="pmta-kpi-card justify-content-center" style="flex-direction: column; gap: 6px;">
                 <button type="button" id="np-live-toggle" class="pmta-btn w-100 justify-content-center">
                     <span class="pmta-dot pmta-dot-on" id="np-live-dot"></span>
-                    <span id="np-live-label">LIVE (5s)</span>
+                    <span id="np-live-label">LIVE (3s)</span>
                 </button>
                 <button type="button" id="np-refresh-all" class="pmta-btn pmta-btn-red w-100 justify-content-center">
                     <i class="fas fa-sync-alt"></i> Refresh
@@ -412,7 +412,11 @@
                         <span class="small font-w700 text-muted mr-1">BULK:</span>
                         <button type="button" class="pmta-btn np-bulk-action" data-action="pause"><i class="fas fa-pause"></i> Pause</button>
                         <button type="button" class="pmta-btn np-bulk-action" data-action="resume"><i class="fas fa-play"></i> Resume</button>
-                        <button type="button" class="pmta-btn np-bulk-action" data-action="flush"><i class="fas fa-bolt"></i> Schedule</button>
+                        <div class="d-inline-flex align-items-center border rounded bg-white px-1" style="gap: 4px; height: 28px;">
+                            <input type="number" id="np-bulk-sched-sec" value="5" min="1" max="300" style="width: 42px; border: 0; outline: none; font-size: 0.74rem; text-align: center;" title="Schedule interval in seconds">
+                            <span class="small text-muted" style="font-size: 0.7rem;">s</span>
+                            <button type="button" class="pmta-btn border-0" id="np-bulk-sched-btn" style="padding: 2px 6px;"><i class="fas fa-bolt"></i> Schedule</button>
+                        </div>
                         <button type="button" class="pmta-btn np-bulk-action" data-action="delete"><i class="fas fa-trash-alt"></i> Delete Def</button>
                         <button type="button" class="pmta-btn np-bulk-action" data-action="reset"><i class="fas fa-undo"></i> Reset</button>
                         <button type="button" class="pmta-btn pmta-btn-red np-bulk-action" data-action="clear"><i class="fas fa-broom"></i> Clear All</button>
@@ -465,6 +469,45 @@
                 </div>
             </div>
 
+            {{-- Per-Server Live Traffic Totals Grid --}}
+            <div class="pmta-panel">
+                <div class="pmta-panel-head">
+                    <div class="font-w700" style="font-size: 0.88rem;">
+                        <i class="fas fa-exchange-alt mr-1"></i> Live Traffic Totals (Per Server)
+                    </div>
+                    <span class="small" style="color: #cbd5e1;">Auto-refreshes every 3s</span>
+                </div>
+                <div class="p-3">
+                    <div class="row" id="np-all-traffic-grid">
+                        @foreach ($servers as $server)
+                            <div class="col-xl-4 col-lg-6 mb-3" data-srv-traffic-card="{{ $server->getKey() }}" style="cursor: pointer;">
+                                <div class="pmta-subcard h-100">
+                                    <div class="pmta-subcard-head">
+                                        <span><i class="fas fa-server mr-1"></i>{{ $server->name }} <small style="opacity:0.75;">({{ $server->ip_address }})</small></span>
+                                        <span class="badge badge-secondary" data-tc-status="{{ $server->getKey() }}">...</span>
+                                    </div>
+                                    <table class="table table-sm mb-0" style="font-size: 0.76rem;">
+                                        <thead><tr><th>Traffic Totals</th><th class="text-right">IN</th><th class="text-right">OUT</th></tr></thead>
+                                        <tbody>
+                                            <tr><td>Total</td><td class="text-right text-primary font-w700" data-tc-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-out="{{ $server->getKey() }}">0</td></tr>
+                                            <tr><td>Last Hour</td><td class="text-right text-primary font-w700" data-tc-lh-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-lh-out="{{ $server->getKey() }}">0</td></tr>
+                                            <tr><td>Top / Hour</td><td class="text-right text-primary font-w700" data-tc-th-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-th-out="{{ $server->getKey() }}">0</td></tr>
+                                            <tr><td>Last Minute</td><td class="text-right text-primary font-w700" data-tc-lm-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-lm-out="{{ $server->getKey() }}">0</td></tr>
+                                            <tr><td>Top / Minute</td><td class="text-right text-primary font-w700" data-tc-tm-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-tm-out="{{ $server->getKey() }}">0</td></tr>
+                                        </tbody>
+                                    </table>
+                                    <div class="px-2 py-1 border-top d-flex justify-content-between small font-w700" style="background: rgba(148,163,184,0.08); font-size: 0.72rem;">
+                                        <span>Queue: <span data-tc-q="{{ $server->getKey() }}">0</span></span>
+                                        <span class="text-warning">Def: <span data-tc-def="{{ $server->getKey() }}">0</span></span>
+                                        <span class="text-danger">Bnc: <span data-tc-bnc="{{ $server->getKey() }}">0</span></span>
+                                    </div>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+
             {{-- Selected Server Detail Panel --}}
             <div class="pmta-panel" id="np-detail-panel">
                 <div class="p-3 d-flex align-items-center justify-content-between flex-wrap" style="gap: 10px; border-bottom: 1px solid #dce4ee;">
@@ -482,7 +525,11 @@
                     <div class="d-flex align-items-center flex-wrap" style="gap: 6px;">
                         <button type="button" class="pmta-btn np-det-action" id="det-btn-pause" data-action="pause_all"><i class="fas fa-pause"></i> Pause</button>
                         <button type="button" class="pmta-btn np-det-action" id="det-btn-resume" data-action="resume_all"><i class="fas fa-play"></i> Resume</button>
-                        <button type="button" class="pmta-btn np-det-action" data-action="flush"><i class="fas fa-bolt"></i> Schedule / Flush</button>
+                        <div class="d-inline-flex align-items-center border rounded bg-white px-1" style="gap: 4px; height: 28px;">
+                            <input type="number" id="det-sched-sec" value="5" min="1" max="300" style="width: 42px; border: 0; outline: none; font-size: 0.74rem; text-align: center;" title="Schedule interval in seconds">
+                            <span class="small text-muted" style="font-size: 0.7rem;">s</span>
+                            <button type="button" class="pmta-btn border-0" id="det-sched-btn" style="padding: 2px 6px;"><i class="fas fa-bolt"></i> Schedule</button>
+                        </div>
                         <button type="button" class="pmta-btn np-det-action" data-action="delete_deferred"><i class="fas fa-trash-alt"></i> Delete Deferred</button>
                         <button type="button" class="pmta-btn np-det-action" data-action="reset"><i class="fas fa-undo"></i> Reset</button>
                         <button type="button" class="pmta-btn pmta-btn-red np-det-action" data-action="delete_all"><i class="fas fa-broom"></i> Clear All</button>
@@ -514,8 +561,10 @@
                                         <thead><tr><th>Metric</th><th class="text-right">IN</th><th class="text-right">OUT</th></tr></thead>
                                         <tbody>
                                             <tr><td>Total</td><td class="text-right text-primary font-w700" id="ov-in">0</td><td class="text-right text-success font-w700" id="ov-out">0</td></tr>
-                                            <tr><td>Deferred</td><td class="text-right text-muted">—</td><td class="text-right text-warning font-w700" id="ov-def">0</td></tr>
-                                            <tr><td>Bounced</td><td class="text-right text-muted">—</td><td class="text-right text-danger font-w700" id="ov-bnc">0</td></tr>
+                                            <tr><td>Last Hour</td><td class="text-right text-primary font-w700" id="ov-lh-in">0</td><td class="text-right text-success font-w700" id="ov-lh-out">0</td></tr>
+                                            <tr><td>Top / Hour</td><td class="text-right text-primary font-w700" id="ov-th-in">0</td><td class="text-right text-success font-w700" id="ov-th-out">0</td></tr>
+                                            <tr><td>Last Minute</td><td class="text-right text-primary font-w700" id="ov-lm-in">0</td><td class="text-right text-success font-w700" id="ov-lm-out">0</td></tr>
+                                            <tr><td>Top / Minute</td><td class="text-right text-primary font-w700" id="ov-tm-in">0</td><td class="text-right text-success font-w700" id="ov-tm-out">0</td></tr>
                                         </tbody>
                                     </table>
                                 </div>
@@ -537,7 +586,8 @@
                                     <table class="table table-sm mb-0" style="font-size: 0.78rem;">
                                         <tbody>
                                             <tr><td>Active</td><td class="text-right font-w700 text-primary" id="ov-q-active">0</td></tr>
-                                            <tr><td>Deferred</td><td class="text-right font-w700 text-warning" id="ov-q-def">0</td></tr>
+                                            <tr><td>Deferred (Q / Log)</td><td class="text-right font-w700 text-warning"><span id="ov-q-def">0</span> / <span id="ov-def">0</span></td></tr>
+                                            <tr><td>Bounced (Log)</td><td class="text-right font-w700 text-danger" id="ov-bnc">0</td></tr>
                                             <tr><td>On Hold</td><td class="text-right font-w700 text-danger" id="ov-q-hold">0</td></tr>
                                             <tr><td class="font-w700">Total Queued</td><td class="text-right font-w700" id="ov-q-total">0</td></tr>
                                         </tbody>
@@ -813,6 +863,14 @@
                 const q = st.queues ?? {};
                 document.querySelector('#ov-in').textContent = (tr.in ?? 0).toLocaleString();
                 document.querySelector('#ov-out').textContent = (tr.out_sent ?? 0).toLocaleString();
+                document.querySelector('#ov-lh-in').textContent = (tr.last_hour_in ?? 0).toLocaleString();
+                document.querySelector('#ov-lh-out').textContent = (tr.last_hour_out ?? 0).toLocaleString();
+                document.querySelector('#ov-th-in').textContent = (tr.top_hour_in ?? 0).toLocaleString();
+                document.querySelector('#ov-th-out').textContent = (tr.top_hour_out ?? 0).toLocaleString();
+                document.querySelector('#ov-lm-in').textContent = (tr.last_min_in ?? 0).toLocaleString();
+                document.querySelector('#ov-lm-out').textContent = (tr.last_min_out ?? 0).toLocaleString();
+                document.querySelector('#ov-tm-in').textContent = (tr.top_min_in ?? 0).toLocaleString();
+                document.querySelector('#ov-tm-out').textContent = (tr.top_min_out ?? 0).toLocaleString();
                 document.querySelector('#ov-def').textContent = (tr.out_deferred ?? 0).toLocaleString();
                 document.querySelector('#ov-bnc').textContent = (tr.out_bounced ?? 0).toLocaleString();
 
@@ -954,10 +1012,38 @@
                     document.querySelector(`[data-col-deliv="${serverId}"]`).textContent = denom > 0 ? `${((sent / denom) * 100).toFixed(2)}%` : '100%';
                     document.querySelector(`[data-col-bnc="${serverId}"]`).textContent = denom > 0 ? `${((bnc / denom) * 100).toFixed(2)}%` : '0.00%';
                     document.querySelector(`[data-col-uptime="${serverId}"]`).textContent = st.uptime ?? '—';
+
+                    const tcStatus = document.querySelector(`[data-tc-status="${serverId}"]`);
+                    if (tcStatus) {
+                        tcStatus.textContent = !online ? 'STOPPED' : (paused ? 'PAUSED' : 'ONLINE');
+                        tcStatus.className = `badge badge-${!online ? 'danger' : (paused ? 'warning text-dark' : 'success')}`;
+                    }
+                    const setTc = (attr, val) => {
+                        const el = document.querySelector(`[data-tc-${attr}="${serverId}"]`);
+                        if (el) el.textContent = (val ?? 0).toLocaleString();
+                    };
+                    setTc('in', tr.in);
+                    setTc('out', sent);
+                    setTc('lh-in', tr.last_hour_in);
+                    setTc('lh-out', tr.last_hour_out);
+                    setTc('th-in', tr.top_hour_in);
+                    setTc('th-out', tr.top_hour_out);
+                    setTc('lm-in', tr.last_min_in);
+                    setTc('lm-out', tr.last_min_out);
+                    setTc('tm-in', tr.top_min_in);
+                    setTc('tm-out', tr.top_min_out);
+                    setTc('q', q.total);
+                    setTc('def', (q.deferred ?? 0) + (tr.out_deferred ?? 0));
+                    setTc('bnc', bnc);
                 } catch {
                     cache[serverId] = { online: false };
                     const cell = document.querySelector(`[data-col-status="${serverId}"]`);
-                    if (cell) cell.innerHTML = `<span class="pmta-dot pmta-dot-off"></span>Offline`;
+                    if (cell) cell.innerHTML = `<span class="badge badge-danger">OFFLINE</span>`;
+                    const tcStatus = document.querySelector(`[data-tc-status="${serverId}"]`);
+                    if (tcStatus) {
+                        tcStatus.textContent = 'OFFLINE';
+                        tcStatus.className = 'badge badge-danger';
+                    }
                 }
                 updateKpis();
                 if (serverId === selectedId) renderDetail();
@@ -1021,21 +1107,78 @@
                 document.querySelectorAll('.np-srv-check').forEach((c) => { c.checked = e.target.checked; });
             });
 
+            document.querySelectorAll('[data-srv-traffic-card]').forEach((card) => {
+                card.addEventListener('click', () => {
+                    selectedId = card.dataset.srvTrafficCard;
+                    document.querySelectorAll('[data-srv-row]').forEach((r) => r.classList.toggle('selected-row', r.dataset.srvRow === selectedId));
+                    renderDetail();
+                    document.querySelector('#np-detail-panel')?.scrollIntoView({ behavior: 'smooth' });
+                });
+            });
+
+            let detSchedTimer = null;
+            let bulkSchedTimer = null;
+
+            async function runBulkAction(action) {
+                const ids = Array.from(document.querySelectorAll('.np-srv-check:checked')).map((c) => c.value);
+                if (!ids.length) {
+                    notify('Check at least one server in the table.', 'warning');
+                    return false;
+                }
+                const res = await fetch(`/app/workspaces/${workspaceId}/np-monitor/action`, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+                    body: JSON.stringify({ server_ids: ids, action, tags }),
+                });
+                const body = await res.json().catch(() => ({ ok: false, message: `HTTP ${res.status}` }));
+                notify(body.message ?? `HTTP ${res.status}`, (res.ok && body.ok) ? 'success' : 'danger');
+                ids.forEach(loadServer);
+                return true;
+            }
+
+            document.querySelector('#det-sched-btn')?.addEventListener('click', () => {
+                const btn = document.querySelector('#det-sched-btn');
+                if (detSchedTimer) {
+                    clearInterval(detSchedTimer);
+                    detSchedTimer = null;
+                    btn.classList.remove('pmta-btn-red');
+                    btn.innerHTML = '<i class="fas fa-bolt"></i> Schedule';
+                    notify('Server schedule loop stopped.', 'info');
+                    return;
+                }
+                if (!selectedId) return;
+                const sec = Math.max(1, Math.min(300, Number(document.querySelector('#det-sched-sec')?.value || 5)));
+                btn.classList.add('pmta-btn-red');
+                btn.innerHTML = `<i class="fas fa-stop"></i> Stop (${sec}s)`;
+                serverAction(selectedId, 'flush');
+                detSchedTimer = setInterval(() => {
+                    if (selectedId) serverAction(selectedId, 'flush');
+                }, sec * 1000);
+            });
+
+            document.querySelector('#np-bulk-sched-btn')?.addEventListener('click', () => {
+                const btn = document.querySelector('#np-bulk-sched-btn');
+                if (bulkSchedTimer) {
+                    clearInterval(bulkSchedTimer);
+                    bulkSchedTimer = null;
+                    btn.classList.remove('pmta-btn-red');
+                    btn.innerHTML = '<i class="fas fa-bolt"></i> Schedule';
+                    notify('Bulk schedule loop stopped.', 'info');
+                    return;
+                }
+                const sec = Math.max(1, Math.min(300, Number(document.querySelector('#np-bulk-sched-sec')?.value || 5)));
+                btn.classList.add('pmta-btn-red');
+                btn.innerHTML = `<i class="fas fa-stop"></i> Stop (${sec}s)`;
+                runBulkAction('flush');
+                bulkSchedTimer = setInterval(() => { runBulkAction('flush'); }, sec * 1000);
+            });
+
             document.querySelectorAll('.np-bulk-action').forEach((btn) => {
                 btn.addEventListener('click', async () => {
-                    const ids = Array.from(document.querySelectorAll('.np-srv-check:checked')).map((c) => c.value);
-                    if (!ids.length) return notify('Check at least one server in the table.', 'warning');
                     btn.disabled = true;
                     try {
-                        notify(`Executing bulk ${btn.dataset.action} on ${ids.length} server(s)...`, 'info');
-                        const res = await fetch(`/app/workspaces/${workspaceId}/np-monitor/action`, {
-                            method: 'POST',
-                            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
-                            body: JSON.stringify({ server_ids: ids, action: btn.dataset.action, tags }),
-                        });
-                        const body = await res.json().catch(() => ({ ok: false, message: `HTTP ${res.status}` }));
-                        notify(body.message ?? `HTTP ${res.status}`, (res.ok && body.ok) ? 'success' : 'danger');
-                        ids.forEach(loadServer);
+                        notify(`Executing bulk ${btn.dataset.action}...`, 'info');
+                        await runBulkAction(btn.dataset.action);
                     } catch (err) {
                         notify(`Bulk action failed: ${err?.message ?? 'Network error'}`, 'danger');
                     } finally {
@@ -1074,7 +1217,7 @@
                 liveEnabled = !liveEnabled;
                 document.querySelector('#np-live-dot')?.classList.toggle('pmta-dot-on', liveEnabled);
                 document.querySelector('#np-live-dot')?.classList.toggle('pmta-dot-off', !liveEnabled);
-                document.querySelector('#np-live-label').textContent = liveEnabled ? 'LIVE (5s)' : 'PAUSED';
+                document.querySelector('#np-live-label').textContent = liveEnabled ? 'LIVE (3s)' : 'PAUSED';
                 if (liveEnabled) servers.forEach((s) => loadServer(s.id));
             });
 
@@ -1082,7 +1225,7 @@
                 if (liveEnabled) servers.forEach((s) => loadServer(s.id));
             }
             servers.forEach((s) => loadServer(s.id));
-            pollTimer = setInterval(poll, 5000);
+            pollTimer = setInterval(poll, 3000);
         })();
     </script>
 @endpush

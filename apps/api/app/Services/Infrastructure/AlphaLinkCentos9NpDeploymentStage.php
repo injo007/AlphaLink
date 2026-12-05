@@ -138,7 +138,7 @@ class AlphaLinkCentos9NpDeploymentStage
             'inet_protocols = ipv4',
             'mydestination = localhost, localhost.localdomain',
             "mynetworks = {$mynetworks}",
-            'smtpd_recipient_restrictions = permit_mynetworks, reject_unauth_destination',
+            'smtpd_recipient_restrictions = check_recipient_access hash:/etc/postfix/np_hold_domains, permit_mynetworks, reject_unauth_destination',
             'smtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination',
             'header_checks = regexp:/etc/postfix/np_header_checks',
             'smtp_header_checks = regexp:/etc/postfix/np_smtp_header_checks',
@@ -290,6 +290,7 @@ class AlphaLinkCentos9NpDeploymentStage
 
         return <<<PYTHON
 #!/usr/bin/env python3
+import datetime
 import http.server
 import json
 import os
@@ -411,11 +412,36 @@ def get_virtual_mtas():
                     current["target"] = line.split("smtp_bind_address=", 1)[1].strip()
     return vmtas
 
+def parse_log_dt(line):
+    now = datetime.datetime.now()
+    m_iso = re.match(r"^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2}:\d{2})", line)
+    if m_iso:
+        try:
+            return datetime.datetime.strptime(m_iso.group(1) + " " + m_iso.group(2), "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            return None
+    m_sys = re.match(r"^([A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2})", line)
+    if m_sys:
+        try:
+            dt = datetime.datetime.strptime(f"{now.year} {m_sys.group(1)}", "%Y %b %d %H:%M:%S")
+            return dt
+        except Exception:
+            return None
+    return None
+
 def get_traffic_and_domains(items, paused):
     log_path = "/var/log/maillog" if os.path.exists("/var/log/maillog") else "/var/log/mail.log"
-    traffic = {"in": 0, "out_sent": 0, "out_deferred": 0, "out_bounced": 0}
+    traffic = {
+        "in": 0, "out_sent": 0, "out_deferred": 0, "out_bounced": 0,
+        "last_hour_in": 0, "last_hour_out": 0,
+        "top_hour_in": 0, "top_hour_out": 0,
+        "last_min_in": 0, "last_min_out": 0,
+        "top_min_in": 0, "top_min_out": 0,
+    }
     domains = {}
     hourly = {f"{h:02d}:00": {"in": 0, "out": 0} for h in range(24)}
+    hour_buckets = {}
+    min_buckets = {}
 
     def ensure_dom(d):
         if d not in domains:
@@ -439,14 +465,27 @@ def get_traffic_and_domains(items, paused):
         rc, out, _ = run_cmd(["tail", "-n", "3000", log_path])
         in_re = re.compile(r"postfix/qmgr\[\d+\]:\s+\S+:\s+from=<")
         out_re = re.compile(r"postfix/smtp\[\d+\]:\s+\S+:\s+to=<([^>]*)>.*?status=(\S+)")
+        now = datetime.datetime.now()
+        one_hour_ago = now - datetime.timedelta(hours=1)
+        one_min_ago = now - datetime.timedelta(minutes=1)
         hr_re = re.compile(r"(?:^|\s|T)(\d{2}):\d{2}:\d{2}")
         for line in out.splitlines():
             hm = hr_re.search(line)
             hkey = f"{hm.group(1)}:00" if hm else None
+            dt = parse_log_dt(line)
+            hb_key = dt.strftime("%Y-%m-%d %H") if dt else None
+            mb_key = dt.strftime("%Y-%m-%d %H:%M") if dt else None
             if in_re.search(line):
                 traffic["in"] += 1
                 if hkey in hourly:
                     hourly[hkey]["in"] += 1
+                if dt:
+                    if dt >= one_hour_ago:
+                        traffic["last_hour_in"] += 1
+                    if dt >= one_min_ago:
+                        traffic["last_min_in"] += 1
+                    hour_buckets.setdefault(hb_key, [0, 0])[0] += 1
+                    min_buckets.setdefault(mb_key, [0, 0])[0] += 1
                 continue
             m = out_re.search(line)
             if m:
@@ -459,12 +498,26 @@ def get_traffic_and_domains(items, paused):
                     row["sent"] += 1
                     if hkey in hourly:
                         hourly[hkey]["out"] += 1
+                    if dt:
+                        if dt >= one_hour_ago:
+                            traffic["last_hour_out"] += 1
+                        if dt >= one_min_ago:
+                            traffic["last_min_out"] += 1
+                        hour_buckets.setdefault(hb_key, [0, 0])[1] += 1
+                        min_buckets.setdefault(mb_key, [0, 0])[1] += 1
                 elif st == "deferred":
                     traffic["out_deferred"] += 1
                     row["deferred_events"] += 1
                 elif st == "bounced":
                     traffic["out_bounced"] += 1
                     row["bounced"] += 1
+
+    if hour_buckets:
+        traffic["top_hour_in"] = max(v[0] for v in hour_buckets.values())
+        traffic["top_hour_out"] = max(v[1] for v in hour_buckets.values())
+    if min_buckets:
+        traffic["top_min_in"] = max(v[0] for v in min_buckets.values())
+        traffic["top_min_out"] = max(v[1] for v in min_buckets.values())
 
     domain_list = sorted(domains.values(), key=lambda x: (-(x["queued"]), -(x["sent"] + x["bounced"] + x["deferred_events"]), x["domain"]))
     series = [{"label": k, "in": v["in"], "out": v["out"]} for k, v in hourly.items()]
@@ -525,10 +578,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             _, pf_state, _ = run_cmd(["systemctl", "is-active", "postfix"])
             _, dk_state, _ = run_cmd(["systemctl", "is-active", "opendkim"])
             _, pf_ver, _ = run_cmd(["postconf", "-h", "mail_version"])
+            _, def_tr, _ = run_cmd(["postconf", "-h", "defer_transports"])
             return self._json(200, {
                 "postfix": pf_state.strip() or "unknown",
                 "opendkim": dk_state.strip() or "unknown",
-                "all_paused": "*" in paused,
+                "all_paused": ("*" in paused) or bool(def_tr.strip()),
                 "version": pf_ver.strip() or "Postfix",
                 "uptime": sysinfo["uptime"],
                 "os": sysinfo["os"],
@@ -564,21 +618,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             rc, out, err = run_cmd(["postqueue", "-f"])
             return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": (out or err or "Queue flushed").strip()})
         if action == "pause_all":
+            transports = ["smtp", "relay"] + [v["name"] for v in get_virtual_mtas()]
+            run_cmd(["postconf", "-e", "defer_transports=" + " ".join(sorted(set(transports)))])
+            run_cmd(["postconf", "-e", f"smtpd_recipient_restrictions=check_recipient_access hash:{HOLD_FILE}, permit_mynetworks, reject_unauth_destination"])
             domains = set(get_paused_domains())
             domains.add("*")
             with open(HOLD_FILE, "w", encoding="utf-8") as f:
                 for d in sorted(domains):
-                    f.write(f"{d} defer:Paused by AlphaLink NP Monitor\\n")
+                    f.write(f"{d} HOLD Paused by AlphaLink NP Monitor\\n")
             run_cmd(["postmap", HOLD_FILE])
             run_cmd(["postfix", "reload"])
             run_cmd(["postsuper", "-h", "ALL"])
-            return self._json(200, {"ok": True, "message": "Server delivery paused (all outbound mail held)"})
+            return self._json(200, {"ok": True, "message": "Server delivery paused (all outbound transports deferred & queued mail held)"})
         if action == "resume_all":
+            run_cmd(["postconf", "-e", "defer_transports="])
             domains = set(get_paused_domains())
             domains.discard("*")
             with open(HOLD_FILE, "w", encoding="utf-8") as f:
                 for d in sorted(domains):
-                    f.write(f"{d} defer:Paused by AlphaLink NP Monitor\\n")
+                    f.write(f"{d} HOLD Paused by AlphaLink NP Monitor\\n")
             run_cmd(["postmap", HOLD_FILE])
             run_cmd(["postfix", "reload"])
             run_cmd(["postsuper", "-H", "ALL"])
@@ -616,32 +674,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         deleted += 1
             return self._json(200, {"ok": True, "message": f"Deleted {deleted} queued item(s) for {target}"})
         if action == "pause_domain" and re.match(r"^[A-Za-z0-9.-]+$", target):
+            run_cmd(["postconf", "-e", f"smtpd_recipient_restrictions=check_recipient_access hash:{HOLD_FILE}, permit_mynetworks, reject_unauth_destination"])
             domains = set(get_paused_domains())
             domains.add(target.lower())
             with open(HOLD_FILE, "w", encoding="utf-8") as f:
                 for d in sorted(domains):
-                    f.write(f"{d} defer:Paused by AlphaLink NP Monitor\\n")
+                    f.write(f"{d} HOLD Paused by AlphaLink NP Monitor\\n")
             run_cmd(["postmap", HOLD_FILE])
             run_cmd(["postfix", "reload"])
+            for it in get_queue_items():
+                qid = str(it.get("queue_id", ""))
+                if re.match(r"^[A-Za-z0-9]+$", qid) and any(str(r.get("address", "")).lower().endswith("@" + target.lower()) for r in it.get("recipients", [])):
+                    run_cmd(["postsuper", "-h", qid])
             return self._json(200, {"ok": True, "message": f"Paused delivery for {target}"})
         if action == "resume_domain" and re.match(r"^[A-Za-z0-9.-]+$", target):
             domains = set(get_paused_domains())
             domains.discard(target.lower())
             with open(HOLD_FILE, "w", encoding="utf-8") as f:
                 for d in sorted(domains):
-                    f.write(f"{d} defer:Paused by AlphaLink NP Monitor\\n")
+                    f.write(f"{d} HOLD Paused by AlphaLink NP Monitor\\n")
             run_cmd(["postmap", HOLD_FILE])
             run_cmd(["postfix", "reload"])
-            run_cmd(["postqueue", "-f"])
+            for it in get_queue_items():
+                qid = str(it.get("queue_id", ""))
+                if it.get("queue_name") == "hold" and re.match(r"^[A-Za-z0-9]+$", qid) and any(str(r.get("address", "")).lower().endswith("@" + target.lower()) for r in it.get("recipients", [])):
+                    run_cmd(["postsuper", "-H", qid])
+            run_cmd(["postqueue", "-s", target])
             return self._json(200, {"ok": True, "message": f"Resumed delivery for {target}"})
         if action == "reset":
+            run_cmd(["postconf", "-e", "defer_transports="])
             with open(HOLD_FILE, "w", encoding="utf-8") as f:
                 f.write("")
             run_cmd(["postmap", HOLD_FILE])
             run_cmd(["postsuper", "-H", "ALL"])
             run_cmd(["postfix", "reload"])
             rc, out, err = run_cmd(["postqueue", "-f"])
-            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": "NP domain holds cleared, held queue released, and queue flushed"})
+            return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "message": "NP holds cleared, deferred transports reset, and queue flushed"})
         if action == "restart":
             run_cmd(["systemctl", "restart", "opendkim"])
             rc, out, err = run_cmd(["systemctl", "restart", "postfix"])

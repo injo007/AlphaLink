@@ -757,7 +757,7 @@
             let liveEnabled = true;
             let pollTimer = null;
             const cache = {};
-            const tags = [];
+            const tags = ['*/*'];
 
             const alertBox = document.querySelector('#np-alert');
             const tagsBox = document.querySelector('#np-tags');
@@ -793,6 +793,8 @@
                     tagEntry.value = '';
                 }
             });
+
+            renderTags();
 
             function setTab(tab) {
                 activeTab = tab;

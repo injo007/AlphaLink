@@ -53,8 +53,11 @@ class AlphaLinkCentos9NpDeploymentStage
         }
         $opendkimAvailable = false;
         if ($enableDkim) {
-            $dkimInstall = $commands->exec('dnf install -y epel-release 2>&1 >/dev/null || true; dnf install -y opendkim opendkim-tools 2>&1 >/dev/null; rpm -q opendkim >/dev/null 2>&1 && printf ALPHALINK_OPENDKIM_OK || true');
+            $dkimInstall = $commands->exec('dnf install -y epel-release 2>&1 >/dev/null || true; dnf config-manager --set-enabled crb 2>/dev/null || true; dnf --enablerepo=crb install -y opendkim opendkim-tools 2>&1; rpm -q opendkim >/dev/null 2>&1 && printf ALPHALINK_OPENDKIM_OK || true');
             $opendkimAvailable = is_string($dkimInstall) && str_contains($dkimInstall, 'ALPHALINK_OPENDKIM_OK');
+            if (! $opendkimAvailable) {
+                throw new RuntimeException('OpenDKIM package could not be installed during NP setup: '.trim((string) $dkimInstall));
+            }
         }
         $nginxCheck = $commands->exec($this->nginxRuntimeRepair->command());
         if (! is_string($nginxCheck) || ! str_contains($nginxCheck, 'ALPHALINK_NGINX_RUNTIME_READY')) {

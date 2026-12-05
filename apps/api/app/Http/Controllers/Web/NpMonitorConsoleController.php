@@ -175,7 +175,10 @@ class NpMonitorConsoleController extends Controller
             ->whereIn('id', $data['server_ids'])
             ->get();
 
-        $tags = array_values(array_filter(array_map('trim', (array) ($data['tags'] ?? []))));
+        $tags = array_values(array_filter(
+            array_map('trim', (array) ($data['tags'] ?? [])),
+            static fn (string $t): bool => $t !== '' && $t !== '*/*' && $t !== '*',
+        ));
         $results = [];
 
         foreach ($servers as $server) {

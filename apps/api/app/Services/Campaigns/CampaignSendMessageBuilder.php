@@ -474,7 +474,7 @@ class CampaignSendMessageBuilder
             'optout' => $unsubscribeUrl,
             'textarea' => '',
             'smtp' => $account->email,
-            'smtp_name' => $account->email,
+            'smtp_name' => AlphaLinkCampaignTagRenderer::formatSmtpDisplayName((string) $account->email, (string) $account->name),
             'tag' => '',
         ];
         $cache = [];

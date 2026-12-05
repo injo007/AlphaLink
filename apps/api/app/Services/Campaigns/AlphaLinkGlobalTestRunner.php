@@ -181,7 +181,7 @@ class AlphaLinkGlobalTestRunner
             'date' => now()->toRfc2822String(),
             'negative' => (string) ($configuration['negative'] ?? ''),
             'smtp' => $target['username'],
-            'smtp_name' => $target['username'],
+            'smtp_name' => AlphaLinkCampaignTagRenderer::formatSmtpDisplayName((string) $target['username']),
             'ids' => $target['ids'],
             'idi' => $target['idi'],
             'idd' => $target['idd'],

@@ -2054,50 +2054,8 @@
         </dialog>
         <dialog id="campaign-tags-dialog" data-campaign-dialog-width="1140px" aria-labelledby="campaign-tags-title">
             <div class="p-3" style="box-sizing:border-box;width:100%">
-                <div class="d-flex justify-content-between align-items-center mb-3"><h3 class="h5 mb-0" id="campaign-tags-title">TAGS</h3><button type="button" class="btn btn-sm btn-outline-secondary" data-dialog-close="campaign-tags-dialog" aria-label="Close tag examples">×</button></div>
-                <div class="row"><div class="col-md-6">
-                    <h4 class="h6">Message and server tags</h4>
-                    <p><code>[ip]</code> IP · <code>[server]</code> Server name · <code>[main_domain]</code> Server domain · <code>[domain]</code> IP domain with TLD · <code>[domain_sld]</code> IP domain without the final TLD · <code>[rdns]</code> IP reverse DNS</p>
-                    <p><code>[from]</code> Random From · <code>[subject]</code> Random Subject · <code>[ids]</code> Server ID · <code>[idd]</code> Domain ID · <code>[idi]</code> IP ID · <code>[ide]</code> Email ID · <code>[to]</code> Destination email · <code>[negative]</code> Negative token file · <code>[name]</code> Email username · <code>[date]</code> Current date</p>
-                    <p><code>__Fname__</code> Recipient first name · <code>__Lname__</code> Recipient last name. Names are taken from the imported profile and fall back to the email alias when missing.</p>
-                    <p><code>[rnd]</code> 18 random characters · <code>[text:a|b|c]</code> Choose one value · <code>[base64:text]</code> Base64 encode · <code>[printable:text]</code> Quoted-printable encode</p>
-                    <p><code>[boundary]</code> 30 static characters · <code>[bnd]</code> 30 static characters · <code>[smtp]</code> SMTP username · <code>[smtp_name]</code> SMTP name · <code>[tag]</code> Tag reply extractor · <code>#[token]</code> Track redirect/unsubscribe short links</p>
-                    <p><code>[api_main_domain]</code> Domain after <code>@</code> in the selected SMTP username · <code>[brand_api]</code> full domain (including subdomains) after <code>@</code> in the selected SMTP username · <code>[user]</code> selected SMTP username alias before <code>@</code></p>
-                    <h4 class="h6">Random tags</h4>
-                    <p><code>[rnd]</code> generates 18 random characters. Replace <code>N</code> in a random tag with a number from 1 to 10,000 to set its length. Leaving the literal <code>N</code> uses 18 characters:</p>
-                    <ul class="mb-3">
-                        <li><code>[rndn_N]</code> digits (0–9)</li>
-                        <li><code>[rnda_N]</code> letters and digits</li>
-                        <li><code>[rndl_N]</code> lowercase letters · <code>[rndu_N]</code> uppercase letters</li>
-                        <li><code>[rnds_N]</code> symbols · <code>[rndlu_N]</code> lowercase and uppercase letters</li>
-                        <li><code>[rndln_N]</code> lowercase letters and digits · <code>[rndun_N]</code> uppercase letters and digits</li>
-                    </ul>
-                    <h4 class="h6">Language random tags</h4>
-                    <ul class="mb-0">
-                        <li><code>[Ingreek_N]</code> Greek · <code>[Ingemojicons_N]</code> / <code>[Ingemoticons_N]</code> emoticons</li>
-                        <li><code>[Ingdevanagari_N]</code> Devanagari · <code>[Ingthai_N]</code> Thai · <code>[Ingarabic_N]</code> Arabic</li>
-                        <li><code>[Inglatin_N]</code> Latin A–Z/a–z · <code>[Ingchinese_N]</code> CJK ideographs</li>
-                        <li><code>[Inghiragana_N]</code> Hiragana · <code>[Ingcyrrilic_N]</code> Cyrillic</li>
-                        <li><code>[Ingarmenian_N]</code> Armenian · <code>[Inggeorgian_N]</code> Georgian</li>
-                    </ul>
-                </div><div class="col-md-6">
-                    <h4 class="h6">Boundary tags</h4>
-                    <p>Replace <code>N</code> with the desired fixed length:</p>
-                    <ul class="mb-3">
-                        <li><code>[bndn_N]</code> digits (0–9)</li>
-                        <li><code>[bnda_N]</code> letters and digits</li>
-                        <li><code>[bndl_N]</code> lowercase letters · <code>[bndu_N]</code> uppercase letters</li>
-                        <li><code>[bnds_N]</code> symbols · <code>[bndlu_N]</code> lowercase and uppercase letters</li>
-                        <li><code>[bndln_N]</code> lowercase letters and digits · <code>[bndun_N]</code> uppercase letters and digits</li>
-                    </ul>
-                    <h4 class="h6">Placeholders</h4>
-                    <p><code>[placeholder1]</code><br><code>[placeholder2]</code><br>Continue with the row number. Values follow the corresponding Placeholders row and its rotation interval.</p>
-                    <h4 class="h6">Campaign Test behavior</h4>
-                    <p>Campaign templates accept <code>[boundary]</code> and <code>[bnd]</code>. <code>[boundary]</code> comes from message context; <code>[bnd]</code> defaults to a cached 18-character value.</p>
-                    <p>Campaign Test resolves <code>[smtp]</code> and <code>[smtp_name]</code> from the selected SMTP route, or from the single active SMTP account linked to a selected IP. In SMTP mode, it sends one test message through every selected SMTP route and reuses the saved Email Test addresses as needed; this lets you verify each selected account. Use <code>[smtp]</code> by itself when the account username is already an email address; <code>[smtp]@[domain]</code> also works and adds the selected domain only when the account username is a local part. These tags only fill message text: Option IP still routes through the selected IP, and Option SMTP routes through the selected SMTP account. If an IP has multiple linked accounts, select one with Option SMTP before using its tags. The tags are empty for VMTA routes and IPs without a linked account. <code>[tag]</code> is empty in Campaign Test because the reply-tag value is unavailable in that flow.</p>
-                    <p>Campaign Test replaces <code>[token]</code> with a test token. Save the campaign before testing click, open, or unsubscribe links: an unsaved campaign has no ID for those URLs. Test opens and clicks do not create recipient analytics. Campaign Test does not require sender-domain DNS verification.</p>
-                    <p class="mb-0">The editor keeps message HTML as written. Campaign Test and Send resolve <code>[domain]</code> at send time; selected VMTAs supply their own pushed domain, while IP/server tests without a configured DNS name use the selected Domain. Other URL hosts in the HTML stay unchanged.</p>
-                </div></div>
+                <div class="d-flex justify-content-between align-items-center mb-3"><h3 class="h5 mb-0" id="campaign-tags-title"><i class="fas fa-tags mr-2 text-primary"></i>TAGS REFERENCE</h3><button type="button" class="btn btn-sm btn-outline-secondary" data-dialog-close="campaign-tags-dialog" aria-label="Close tag examples">×</button></div>
+                @include('console.partials.tags-reference')
             </div>
         </dialog>
         <dialog id="campaign-server-search-dialog" aria-labelledby="campaign-server-search-title">

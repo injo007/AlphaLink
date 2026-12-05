@@ -449,14 +449,10 @@
         </div>
     </dialog>
 
-    <dialog id="global-tags-dialog" class="global-dialog" aria-labelledby="global-tags-title">
+    <dialog id="global-tags-dialog" class="global-dialog" style="max-width: min(1140px, calc(100vw - 2rem)); width: 100%;" aria-labelledby="global-tags-title">
         <div class="p-3">
-            <div class="d-flex justify-content-between align-items-center mb-3"><h3 class="h5 mb-0" id="global-tags-title">Usable Tags Example</h3><button type="button" class="btn btn-sm btn-outline-secondary" data-dialog-close aria-label="Close tag examples">×</button></div>
-            <div class="global-tag-reference small">
-                <p><code>[ip]</code> IP · <code>[server]</code> server name · <code>[main_domain]</code> server domain · <code>[domain]</code> selected IP domain · <code>[rdns]</code> reverse DNS · <code>[to]</code> recipient · <code>[date]</code> current date · <code>[name]</code> recipient name · <code>[rnd]</code> random text.</p>
-                <p><code>[rnda_10]</code> random alphanumeric string · <code>[text:a|b|c]</code> chooses one listed value · <code>[negative]</code> Negative Token File · <code>[smtp]</code> SMTP username · <code>[smtp_name]</code> SMTP label.</p>
-                <p class="mb-0"><code>[placeholder1]</code>, <code>[placeholder2]</code> rotate through configured placeholder rows.</p>
-            </div>
+            <div class="d-flex justify-content-between align-items-center mb-3"><h3 class="h5 mb-0" id="global-tags-title"><i class="fas fa-tags mr-2 text-primary"></i>Usable Tags Reference</h3><button type="button" class="btn btn-sm btn-outline-secondary" data-dialog-close aria-label="Close tag examples">×</button></div>
+            @include('console.partials.tags-reference')
             <div class="d-flex justify-content-end mt-3"><button class="btn btn-alt-secondary" type="button" data-dialog-close>Close</button></div>
         </div>
     </dialog>

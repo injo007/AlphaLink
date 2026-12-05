@@ -33,6 +33,9 @@ class AlphaLinkCampaignTagRenderer
         $values['api_main_domain'] ??= $smtpIdentity['api_main_domain'];
         $values['brand_api'] ??= $smtpIdentity['brand_api'];
         $values['user'] ??= $smtpIdentity['user'];
+        if (($values['smtp'] ?? '') !== '' || ($values['smtp_name'] ?? '') !== '') {
+            $values['smtp_name'] = self::formatSmtpDisplayName((string) ($values['smtp'] ?? ''), (string) ($values['smtp_name'] ?? ''));
+        }
 
         $text = preg_replace(
             '~(?<![A-Z0-9@._-])(?:https?://)?(?:\[domain\]|(?:[A-Z0-9-]+\.)+[A-Z0-9-]{2,63}|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?/(?:\[rnd(?:un)?_\d+\])?r\[token\]~i',
@@ -119,6 +122,24 @@ class AlphaLinkCampaignTagRenderer
         $lastDot = strrpos($domain, '.');
 
         return $lastDot === false ? $domain : substr($domain, 0, $lastDot);
+    }
+
+    public static function formatSmtpDisplayName(?string $username, ?string $fallback = null): string
+    {
+        $source = trim((string) $username);
+        if ($source === '') {
+            $source = trim((string) $fallback);
+        }
+        if ($source === '') {
+            return '';
+        }
+        if (str_contains($source, '@')) {
+            $source = explode('@', $source, 2)[0];
+        }
+        $normalized = preg_replace('/[._-]+/', ' ', $source) ?? $source;
+        $normalized = preg_replace('/\s+/', ' ', $normalized) ?? $normalized;
+
+        return trim($normalized);
     }
 
     /** @return array{api_main_domain: string, brand_api: string, user: string} */

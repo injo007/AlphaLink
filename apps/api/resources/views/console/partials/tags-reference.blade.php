@@ -76,26 +76,28 @@
 @endphp
 
 <style>
-    .al-tags-ref { font-size: 0.82rem; }
+    .al-tags-ref { font-size: 0.82rem; width: 100%; }
+    .al-tags-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
     .al-tags-scroll { max-height: 70vh; overflow-y: auto; padding-right: 4px; }
-    .al-tag-cat-btn { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 3px 11px; font-size: 0.74rem; font-weight: 700; cursor: pointer; }
+    .al-tags-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 14px; }
+    .al-tag-cat-btn { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 4px 12px; font-size: 0.74rem; font-weight: 700; cursor: pointer; }
     .al-tag-cat-btn.active { background: #672de8; border-color: #672de8; color: #fff; }
-    .al-tag-copy-btn { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.75rem; font-weight: 700; padding: 3px 9px; border-radius: 6px; border: 1px solid #8b5cf6; background: rgba(139, 92, 246, 0.08); color: #5b21b6; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; transition: all 0.12s ease; }
+    .al-tag-copy-btn { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.75rem; font-weight: 700; padding: 4px 10px; border-radius: 6px; border: 1px solid #8b5cf6; background: rgba(139, 92, 246, 0.08); color: #5b21b6; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; transition: all 0.12s ease; }
     .al-tag-copy-btn:hover { background: #672de8; color: #fff; border-color: #672de8; }
     .al-tag-copy-btn.copied { background: #16a34a !important; color: #fff !important; border-color: #16a34a !important; }
-    .al-tag-num-input { width: 58px; height: 26px; padding: 2px 5px; font-size: 0.74rem; font-weight: 700; text-align: center; border: 1px solid #cbd5e1; border-radius: 5px; }
+    .al-tag-num-input { width: 60px; height: 28px; padding: 2px 5px; font-size: 0.75rem; font-weight: 700; text-align: center; border: 1px solid #cbd5e1; border-radius: 5px; }
     html[data-command-theme='dark'] .al-tag-cat-btn { background: #1e293b; border-color: #334155; color: #cbd5e1; }
     html[data-command-theme='dark'] .al-tag-copy-btn { background: rgba(139, 92, 246, 0.18); color: #ddd6fe; border-color: #7c3aed; }
     html[data-command-theme='dark'] .al-tag-num-input { background: #0f172a; border-color: #334155; color: #f8fafc; }
 </style>
 
 <div class="al-tags-ref" data-tags-ref>
-    <div class="d-flex align-items-center justify-content-between flex-wrap mb-2" style="gap: 8px;">
-        <div class="input-group input-group-sm" style="max-width: 340px;">
+    <div class="al-tags-toolbar">
+        <div class="input-group input-group-sm" style="flex: 1 1 240px; max-width: 360px;">
             <div class="input-group-prepend"><span class="input-group-text"><i class="fas fa-search"></i></span></div>
             <input type="text" class="form-control" data-tags-search placeholder="Search tag, description, example...">
         </div>
-        <div class="d-flex flex-wrap align-items-center" style="gap: 5px;" data-tags-cats>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px;" data-tags-cats>
             <button type="button" class="al-tag-cat-btn active" data-cat="all">All</button>
             @foreach ($tagGroups as $group)
                 <button type="button" class="al-tag-cat-btn" data-cat="{{ $group['key'] }}">{{ explode(',', $group['title'])[0] }}</button>
@@ -105,9 +107,9 @@
     </div>
 
     <div class="al-tags-scroll">
-        <div class="row">
+        <div class="al-tags-grid">
             @foreach ($tagGroups as $group)
-                <div class="col-12 col-xl-6 mb-3" data-tag-group="{{ $group['key'] }}">
+                <div data-tag-group="{{ $group['key'] }}">
                     <div class="border rounded overflow-hidden h-100" style="border-color: #cbd5e1 !important;">
                         <div class="px-3 py-2 font-w700 small text-uppercase d-flex align-items-center" style="background: #1e293b; color: #f8fafc; gap: 8px;">
                             <i class="fas {{ $group['icon'] }} text-info"></i>

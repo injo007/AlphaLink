@@ -53,7 +53,7 @@ class AlphaLinkCentos9NpDeploymentStage
         }
         $opendkimAvailable = false;
         if ($enableDkim) {
-            $dkimInstall = $commands->exec('dnf install -y opendkim opendkim-tools 2>&1 >/dev/null; rpm -q opendkim >/dev/null 2>&1 && printf ALPHALINK_OPENDKIM_OK || true');
+            $dkimInstall = $commands->exec('dnf install -y epel-release 2>&1 >/dev/null || true; dnf install -y opendkim opendkim-tools 2>&1 >/dev/null; rpm -q opendkim >/dev/null 2>&1 && printf ALPHALINK_OPENDKIM_OK || true');
             $opendkimAvailable = is_string($dkimInstall) && str_contains($dkimInstall, 'ALPHALINK_OPENDKIM_OK');
         }
         $nginxCheck = $commands->exec($this->nginxRuntimeRepair->command());
@@ -194,7 +194,7 @@ class AlphaLinkCentos9NpDeploymentStage
             $files->upload(implode("\n", $keyTable)."\n", '/etc/opendkim/KeyTable');
             $files->upload(implode("\n", $signingTable)."\n", '/etc/opendkim/SigningTable');
             $files->upload(implode("\n", array_unique(['127.0.0.1', 'localhost', ...$pmtaRelayIps]))."\n", '/etc/opendkim/TrustedHosts');
-            $commands->exec('systemctl enable --now opendkim && systemctl restart opendkim');
+            $commands->exec('mkdir -p /run/opendkim && chown -R opendkim:opendkim /run/opendkim /etc/opendkim && chmod 750 /etc/opendkim /etc/opendkim/keys && systemctl enable --now opendkim && systemctl restart opendkim');
         }
 
         $postfixCheck = $commands->exec("postfix check 2>&1; systemctl enable --now postfix 2>&1; systemctl restart postfix 2>&1; if systemctl is-active --quiet postfix && ss -tln | grep -q ':{$smtpPort} '; then printf ALPHALINK_NP_POSTFIX_READY; else echo '---'; rpm -q postfix 2>&1; ss -tln 2>&1 | head -n 10; journalctl -u postfix -n 8 --no-pager 2>&1; fi");

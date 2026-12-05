@@ -320,6 +320,26 @@ class AlphaLinkWorkspaceSmtpConfiguration
 
             try {
                 $session = $this->remote->open($server);
+                if ($server->mta_engine === 'np') {
+                    $begin = "# BEGIN ALPHALINK NP WORKSPACE {$user->id}";
+                    $end = "# END ALPHALINK NP WORKSPACE {$user->id}";
+                    $cmd = sprintf(
+                        "sed -i '/^%s$/,/^%s$/d' /etc/postfix/master.cf && postfix check && systemctl restart postfix && echo __NP_WORKSPACE_RESET_OK__",
+                        preg_quote($begin, '/'),
+                        preg_quote($end, '/'),
+                    );
+                    $res = (string) $session->exec($cmd);
+                    if (! str_contains($res, '__NP_WORKSPACE_RESET_OK__')) {
+                        throw new RuntimeException($res !== '' ? trim($res) : 'Postfix did not confirm the NP Workspace SMTP reset.');
+                    }
+                    ManagedServerMta::query()->where('workspace_id', $workspace->id)->where('managed_server_id', $server->id)
+                        ->where('user_id', $user->id)->where('mta_type', 'smtp')->delete();
+                    $completedServers++;
+                    $succeededServers++;
+                    $results[] = ['id' => (string) $server->id, 'data' => 'NP Workspace SMTP reset successfully.', 'success' => true];
+
+                    continue;
+                }
                 $configuration = '/etc/pmta/conf/workspace_'.$user->id;
                 $backup = '/etc/pmta/.workspace_'.$user->id.'-'.Str::uuid().'.bak';
                 $backupResult = (string) $session->exec(

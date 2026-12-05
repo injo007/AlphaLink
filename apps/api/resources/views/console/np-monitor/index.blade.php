@@ -480,32 +480,36 @@
                 <div class="p-3">
                     <div class="row" id="np-all-traffic-grid">
                         @foreach ($servers as $server)
-                            <div class="col-xl-4 col-lg-6 mb-3" data-srv-traffic-card="{{ $server->getKey() }}" style="cursor: pointer;">
+                            <div class="col-xl-6 col-lg-12 mb-3" data-srv-traffic-card="{{ $server->getKey() }}">
                                 <div class="pmta-subcard h-100">
-                                    <div class="pmta-subcard-head">
+                                    <div class="pmta-subcard-head" style="cursor: pointer;" data-tc-select-srv="{{ $server->getKey() }}">
                                         <span><i class="fas fa-server mr-1"></i>{{ $server->name }} <small style="opacity:0.75;">({{ $server->ip_address }})</small></span>
                                         <span class="badge badge-secondary" data-tc-status="{{ $server->getKey() }}">...</span>
                                     </div>
-                                    <table class="table table-sm mb-0" style="font-size: 0.76rem;">
-                                        <thead><tr><th>Traffic Totals</th><th class="text-right">IN</th><th class="text-right">OUT</th></tr></thead>
-                                        <tbody>
-                                            <tr><td>Total</td><td class="text-right text-primary font-w700" data-tc-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-out="{{ $server->getKey() }}">0</td></tr>
-                                            <tr><td>Last Hour</td><td class="text-right text-primary font-w700" data-tc-lh-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-lh-out="{{ $server->getKey() }}">0</td></tr>
-                                            <tr><td>Top / Hour</td><td class="text-right text-primary font-w700" data-tc-th-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-th-out="{{ $server->getKey() }}">0</td></tr>
-                                            <tr><td>Last Minute</td><td class="text-right text-primary font-w700" data-tc-lm-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-lm-out="{{ $server->getKey() }}">0</td></tr>
-                                            <tr><td>Top / Minute</td><td class="text-right text-primary font-w700" data-tc-tm-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-tm-out="{{ $server->getKey() }}">0</td></tr>
-                                        </tbody>
-                                    </table>
-                                    <div class="px-2 py-1 border-top d-flex justify-content-between small font-w700" style="background: rgba(148,163,184,0.08); font-size: 0.72rem;">
-                                        <span>Queue: <span data-tc-q="{{ $server->getKey() }}">0</span></span>
-                                        <span class="text-warning">Def: <span data-tc-def="{{ $server->getKey() }}">0</span></span>
-                                        <span class="text-danger">Bnc: <span data-tc-bnc="{{ $server->getKey() }}">0</span></span>
-                                    </div>
-                                    <div class="border-top">
-                                        <table class="table table-sm mb-0" style="font-size: 0.72rem;">
-                                            <thead><tr><th>Top Domains in Queue</th><th class="text-right">Recipients</th><th class="text-right">% Total</th></tr></thead>
-                                            <tbody data-tc-doms="{{ $server->getKey() }}"><tr><td colspan="3" class="text-muted text-center">Queue empty</td></tr></tbody>
-                                        </table>
+                                    <div class="row no-gutters">
+                                        <div class="col-md-6 border-right">
+                                            <table class="table table-sm mb-0" style="font-size: 0.76rem;">
+                                                <thead><tr><th>Traffic Totals</th><th class="text-right">IN</th><th class="text-right">OUT</th></tr></thead>
+                                                <tbody>
+                                                    <tr><td>Total</td><td class="text-right text-primary font-w700" data-tc-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-out="{{ $server->getKey() }}">0</td></tr>
+                                                    <tr><td>Last Hour</td><td class="text-right text-primary font-w700" data-tc-lh-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-lh-out="{{ $server->getKey() }}">0</td></tr>
+                                                    <tr><td>Top / Hour</td><td class="text-right text-primary font-w700" data-tc-th-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-th-out="{{ $server->getKey() }}">0</td></tr>
+                                                    <tr><td>Last Minute</td><td class="text-right text-primary font-w700" data-tc-lm-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-lm-out="{{ $server->getKey() }}">0</td></tr>
+                                                    <tr><td>Top / Minute</td><td class="text-right text-primary font-w700" data-tc-tm-in="{{ $server->getKey() }}">0</td><td class="text-right text-success font-w700" data-tc-tm-out="{{ $server->getKey() }}">0</td></tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <div class="col-md-6 d-flex flex-column justify-content-between">
+                                            <table class="table table-sm table-hover mb-0" style="font-size: 0.74rem;">
+                                                <thead><tr><th>Top Domains in Queue</th><th class="text-right">Q</th><th class="text-right">%</th></tr></thead>
+                                                <tbody data-tc-doms="{{ $server->getKey() }}"><tr><td colspan="3" class="text-muted text-center">Queue empty</td></tr></tbody>
+                                            </table>
+                                            <div class="px-2 py-2 border-top d-flex justify-content-between small font-w700" style="background: rgba(148,163,184,0.08); font-size: 0.72rem;">
+                                                <span>Queue: <span data-tc-q="{{ $server->getKey() }}">0</span></span>
+                                                <span class="text-warning">Def: <span data-tc-def="{{ $server->getKey() }}">0</span></span>
+                                                <span class="text-danger">Bnc: <span data-tc-bnc="{{ $server->getKey() }}">0</span></span>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -655,10 +659,14 @@
 
                     {{-- TAB: QUEUES --}}
                     <div data-pane="queues" class="d-none">
+                        <div class="d-flex justify-content-between align-items-center mb-2" style="gap: 8px;">
+                            <input id="tab-queue-filter" type="text" class="form-control form-control-sm" placeholder="Filter queue by domain, recipient, or error..." style="width: 280px;">
+                            <button type="button" class="pmta-btn" onclick="document.querySelector('#tab-queue-filter').value=''; document.querySelector('#tab-queue-filter').dispatchEvent(new Event('input'));">Clear Filter</button>
+                        </div>
                         <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
                             <table class="table table-sm table-hover mb-0" style="font-size: 0.8rem;">
-                                <thead><tr><th>Queue ID</th><th>Queue</th><th>Recipient(s)</th><th>Actions</th></tr></thead>
-                                <tbody id="tab-queues-body"><tr><td colspan="4" class="text-muted text-center">Loading...</td></tr></tbody>
+                                <thead><tr><th>Queue ID</th><th>Queue</th><th>Recipient(s)</th><th>Error / Delay Reason</th><th>Actions</th></tr></thead>
+                                <tbody id="tab-queues-body"><tr><td colspan="5" class="text-muted text-center">Loading...</td></tr></tbody>
                             </table>
                         </div>
                     </div>
@@ -935,20 +943,29 @@
                     ? vmtas.map((v) => `<tr><td><code>${v.name}</code></td><td><span class="badge badge-${v.type === 'Workspace SMTP' ? 'info' : 'secondary'}">${v.type}</span></td><td>${v.helo || '—'}</td><td><code>${v.target}</code></td></tr>`).join('')
                     : '<tr><td colspan="4" class="text-muted text-center">No Virtual MTAs configured.</td></tr>';
 
-                const items = data.queues ?? [];
+                const qFilter = (document.querySelector('#tab-queue-filter')?.value ?? '').trim().toLowerCase();
+                const items = (data.queues ?? []).filter((it) => {
+                    if (!qFilter) return true;
+                    const recips = (it.recipients ?? []).map((r) => `${r.address ?? ''} ${r.delay_reason ?? ''}`).join(' ').toLowerCase();
+                    return recips.includes(qFilter) || String(it.queue_id ?? '').toLowerCase().includes(qFilter);
+                });
                 document.querySelector('#tab-queues-body').innerHTML = items.length
-                    ? items.slice(0, 150).map((it) => `
+                    ? items.slice(0, 150).map((it) => {
+                        const recips = (it.recipients ?? []).map((r) => r.address).join(', ');
+                        const reasons = (it.recipients ?? []).map((r) => r.delay_reason).filter(Boolean).join(' | ');
+                        return `
                         <tr>
                             <td><code>${it.queue_id ?? ''}</code></td>
-                            <td>${it.queue_name ?? ''}</td>
-                            <td>${(it.recipients ?? []).map((r) => r.address).join(', ')}</td>
+                            <td><span class="badge badge-${it.queue_name === 'hold' ? 'warning text-dark' : (it.queue_name === 'deferred' ? 'danger' : 'info')}">${it.queue_name ?? ''}</span></td>
+                            <td>${recips}</td>
+                            <td class="small text-danger">${reasons || '—'}</td>
                             <td class="d-flex" style="gap: 4px;">
                                 <button type="button" class="pmta-btn" data-srv-act="${selectedId}:${it.queue_name === 'hold' ? 'release_id' : 'hold_id'}:${it.queue_id}">${it.queue_name === 'hold' ? 'Resume' : 'Pause'}</button>
                                 <button type="button" class="pmta-btn pmta-btn-red" data-srv-act="${selectedId}:delete_id:${it.queue_id}">Delete</button>
                             </td>
-                        </tr>
-                    `).join('')
-                    : '<tr><td colspan="4" class="text-muted text-center">Queue is empty.</td></tr>';
+                        </tr>`;
+                    }).join('')
+                    : '<tr><td colspan="5" class="text-muted text-center">Queue is empty.</td></tr>';
 
                 const logs = data.logs ?? [];
                 document.querySelector('#tab-logs-body').innerHTML = logs.length
@@ -1046,8 +1063,21 @@
                         const qTotal = Math.max(1, q.total ?? 0);
                         const qDoms = (st.domains ?? []).filter((d) => (d.queued ?? 0) > 0);
                         tcDomsEl.innerHTML = qDoms.length
-                            ? qDoms.slice(0, 6).map((d) => `<tr><td class="font-w600">${d.domain}</td><td class="text-right font-w700">${d.queued}</td><td class="text-right text-muted">${((d.queued / qTotal) * 100).toFixed(1)}%</td></tr>`).join('')
+                            ? qDoms.slice(0, 6).map((d) => `<tr style="cursor:pointer;" data-tc-jump-domain="${serverId}:${d.domain}" title="Click to inspect ${d.domain} queue errors"><td><span class="text-primary font-w700" style="text-decoration: underline;">${d.domain}</span></td><td class="text-right font-w700">${d.queued}</td><td class="text-right text-muted">${((d.queued / qTotal) * 100).toFixed(1)}%</td></tr>`).join('')
                             : '<tr><td colspan="3" class="text-muted text-center">Queue empty</td></tr>';
+                        tcDomsEl.querySelectorAll('[data-tc-jump-domain]').forEach((row) => {
+                            row.addEventListener('click', (ev) => {
+                                ev.stopPropagation();
+                                const [sid, dom] = row.dataset.tcJumpDomain.split(':');
+                                selectedId = sid;
+                                document.querySelectorAll('[data-srv-row]').forEach((r) => r.classList.toggle('selected-row', r.dataset.srvRow === sid));
+                                const qf = document.querySelector('#tab-queue-filter');
+                                if (qf) qf.value = dom;
+                                setTab('queues');
+                                renderDetail();
+                                document.querySelector('#np-detail-panel')?.scrollIntoView({ behavior: 'smooth' });
+                            });
+                        });
                     }
                 } catch {
                     cache[serverId] = { online: false };
@@ -1142,14 +1172,15 @@
 
             syncSelectionVisibility();
 
-            document.querySelectorAll('[data-srv-traffic-card]').forEach((card) => {
-                card.addEventListener('click', () => {
-                    selectedId = card.dataset.srvTrafficCard;
+            document.querySelectorAll('[data-tc-select-srv]').forEach((head) => {
+                head.addEventListener('click', () => {
+                    selectedId = head.dataset.tcSelectSrv;
                     document.querySelectorAll('[data-srv-row]').forEach((r) => r.classList.toggle('selected-row', r.dataset.srvRow === selectedId));
                     renderDetail();
                     document.querySelector('#np-detail-panel')?.scrollIntoView({ behavior: 'smooth' });
                 });
             });
+            document.querySelector('#tab-queue-filter')?.addEventListener('input', renderDetail);
 
             let detSchedTimer = null;
             let bulkSchedTimer = null;

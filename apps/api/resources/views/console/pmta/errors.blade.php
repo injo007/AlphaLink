@@ -122,6 +122,10 @@
                 title: 'VMTA', data: 'vmta',
                 render: (val, type) => type === 'display' ? `<span style="font-family: monospace; color: #8b5cf6;">${val || 'N/A'}</span>` : val
             },
+            {
+                title: 'SENDING DOMAIN', data: 'sending_domain',
+                render: (val, type) => type === 'display' ? `<span class="badge-command-pill" style="font-family: monospace;">${val || '—'}</span>` : val
+            },
             { title: 'DNS STATUS', data: 'dns_status' },
             {
                 title: 'DNS DIAG', data: 'dns_diag',

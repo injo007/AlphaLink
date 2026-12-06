@@ -30,8 +30,8 @@ class PmtaBounceLogReader
         }
 
         $ipDomains = [];
-        foreach ($server->ips()->with('sendingDomain:id,domain')->get() as $ipRow) {
-            $dom = trim((string) ($ipRow->dns ?: $ipRow->sendingDomain?->domain ?: ''));
+        foreach ($server->ips()->with('domain:id,domain')->get() as $ipRow) {
+            $dom = trim((string) ($ipRow->dns ?: $ipRow->domain?->domain ?: ''));
             if ($dom !== '') {
                 $ipDomains[(string) $ipRow->ip] = $dom;
             }

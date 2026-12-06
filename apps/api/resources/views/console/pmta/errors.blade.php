@@ -129,17 +129,13 @@
             { title: 'DNS STATUS', data: 'dns_status' },
             {
                 title: 'DNS DIAG', data: 'dns_diag',
-                render: (data, type) => {
-                    if (type !== 'display') return data;
-                    const field = document.createElement('textarea');
-                    field.className = 'form-control';
-                    field.rows = 1;
-                    field.readOnly = true;
-                    field.style.minHeight = '32px';
-                    field.style.fontSize = '0.75rem';
-                    field.style.fontFamily = 'monospace';
-                    field.value = data || '';
-                    return field.outerHTML;
+                render: (data, type, row) => {
+                    const text = data || row?.error || '';
+                    if (type !== 'display') return text;
+                    const div = document.createElement('div');
+                    div.style.cssText = 'font-family: monospace; font-size: 0.76rem; white-space: pre-wrap; word-break: break-word; max-width: 420px; line-height: 1.35;';
+                    div.textContent = text;
+                    return div.outerHTML;
                 }
             },
             {

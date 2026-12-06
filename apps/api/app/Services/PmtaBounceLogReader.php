@@ -24,17 +24,21 @@ class PmtaBounceLogReader
     /** @return list<array<string, string>> */
     public function read(AlphaLinkInstallerSshSession $session, ManagedServer $server, array $emails): array
     {
-        $output = trim((string) $session->exec($this->command($emails)));
-        if ($output === '') {
-            return [];
-        }
-
         $ipDomains = [];
         foreach ($server->ips()->with('domain:id,name')->get() as $ipRow) {
             $dom = trim((string) ($ipRow->dns ?: $ipRow->domain?->name ?: ''));
             if ($dom !== '') {
                 $ipDomains[(string) $ipRow->ip] = $dom;
             }
+        }
+
+        if ($server->mta_engine === 'np') {
+            return $this->readNpMaillog($session, $server, $emails, $ipDomains);
+        }
+
+        $output = trim((string) $session->exec($this->command($emails)));
+        if ($output === '') {
+            return [];
         }
 
         $rows = [];
@@ -64,6 +68,53 @@ class PmtaBounceLogReader
                 'sending_domain' => $sendingDomain !== '' ? $sendingDomain : '—',
                 'dns_status' => $fields[3],
                 'dns_diag' => $fields[4],
+                'recipient' => $recipient,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  list<string>  $emails
+     * @param  array<string, string>  $ipDomains
+     * @return list<array<string, string>>
+     */
+    private function readNpMaillog(AlphaLinkInstallerSshSession $session, ManagedServer $server, array $emails, array $ipDomains): array
+    {
+        $output = trim((string) $session->exec("tail -n 2000 /var/log/maillog /var/log/mail.log 2>/dev/null | grep -E 'status=(bounced|deferred)' | tac | head -n 500"));
+        if ($output === '') {
+            return [];
+        }
+        $needles = array_values(array_filter(array_map(static fn (string $e): string => strtolower(trim($e)), $emails)));
+        $defaultDomain = (string) ($server->domain ?? reset($ipDomains) ?: '—');
+        $rows = [];
+        foreach (preg_split('/\r\n|\r|\n/', $output) ?: [] as $line) {
+            if (preg_match('/^(\S+\s+\d+\s+\d+:\d+:\d+|\S+)\s+\S+\s+postfix[^:]*:\s+\S+:\s+to=<([^>]*)>.*?relay=([^,]+),.*?dsn=([^,]+),\s+status=(\S+)\s*(.*)$/', $line, $m) !== 1) {
+                continue;
+            }
+            $recipient = trim($m[2]);
+            if ($needles !== []) {
+                $lower = strtolower($recipient);
+                $matched = false;
+                foreach ($needles as $n) {
+                    if (str_contains($lower, $n)) {
+                        $matched = true;
+                        break;
+                    }
+                }
+                if (! $matched) {
+                    continue;
+                }
+            }
+            $rows[] = [
+                'server' => $server->name.substr((string) $server->getKey(), 0, 8),
+                'category' => strtolower($m[5]),
+                'time' => $m[1],
+                'vmta' => trim($m[3]),
+                'sending_domain' => $defaultDomain,
+                'dns_status' => trim($m[4]),
+                'dns_diag' => trim($m[6], "() \t\r\n"),
                 'recipient' => $recipient,
             ];
         }

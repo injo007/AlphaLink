@@ -23,7 +23,9 @@
         </div>
     </header>
 
-    <div id="pmta-errors" data-search-url="{{ route('console.pmta-errors.search', $workspace->id) }}">
+    <div id="pmta-errors"
+         data-search-url="{{ route('console.pmta-errors.search', $workspace->id) }}"
+         data-bounced-store-url="{{ route('console.warmups.seeds.bounced.store', $workspace->id) }}">
         <!-- 2. Filter Card -->
         <div class="command-os-table-card p-4 mb-4">
             <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
@@ -75,6 +77,31 @@
         dom: '<"command-table-toolbar"<"command-table-toolbar-left"lB><"command-table-toolbar-right"f>>rt<"command-table-footer"ip>',
         buttons: [
             { extend: 'pageLength', className: 'btn-command-action' },
+            {
+                text: '<i class="far fa-copy mr-1"></i> COPY EMAILS',
+                className: 'btn-command-action',
+                action: async (e, dt) => {
+                    const emails = [...new Set(dt.rows({ search: 'applied' }).data().toArray().map((r) => String(r.recipient || '').trim()).filter(Boolean))];
+                    if (!emails.length) return window.AlphaLinkToast?.show('No recipient emails to copy.', 'warning');
+                    try { await navigator.clipboard.writeText(emails.join('\n')); } catch (_) {}
+                    window.AlphaLinkToast?.show(`Copied ${emails.length} bounced email(s).`, 'success');
+                }
+            },
+            {
+                text: '<i class="fas fa-ban mr-1"></i> SAVE TO BOUNCED SEEDS',
+                className: 'btn-command-danger',
+                action: async (e, dt) => {
+                    const emails = [...new Set(dt.rows({ search: 'applied' }).data().toArray().map((r) => String(r.recipient || '').trim()).filter(Boolean))];
+                    if (!emails.length) return window.AlphaLinkToast?.show('No recipient emails to save.', 'warning');
+                    const res = await fetch(root.dataset.bouncedStoreUrl, {
+                        method: 'POST',
+                        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+                        body: JSON.stringify({ emails: emails.join('\n'), reason: 'Collected from PMTA Bounces & Errors' }),
+                    });
+                    const body = await res.json().catch(() => ({}));
+                    window.AlphaLinkToast?.show(body.data || body.message || `HTTP ${res.status}`, res.ok ? 'success' : 'danger');
+                }
+            },
         ],
         displayLength: 100,
         order: [[2, 'desc']],

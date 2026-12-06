@@ -35,16 +35,15 @@ class PmtaBounceLogReader
             if (count($fields) < 6) {
                 continue;
             }
-            $recipient = $fields[5] ?? '';
-            $at = strpos($recipient, '@');
+            $recipient = trim((string) ($fields[5] ?? ''));
             $rows[] = [
                 'server' => $server->name.substr((string) $server->getKey(), 0, 8),
                 'category' => $fields[0],
                 'time' => $fields[1],
                 'vmta' => $fields[2],
                 'dns_status' => $fields[3],
-                'dns_diag' => preg_replace('/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/', '(MASKED)', $fields[4]) ?? $fields[4],
-                'recipient' => $at !== false ? str_repeat('*', $at).substr($recipient, $at) : $recipient,
+                'dns_diag' => $fields[4],
+                'recipient' => $recipient,
             ];
         }
 

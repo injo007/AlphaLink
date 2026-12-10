@@ -424,6 +424,134 @@ class AlphaLinkChangeDomainDnsRecordWriterTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_godaddy_deduplicates_repeated_records_for_multi_ip_install(): void
+    {
+        $requests = [];
+        Http::fake(function ($request) use (&$requests) {
+            $requests[] = [$request->method(), $request->url(), $request->data()];
+
+            return Http::response(null, 204);
+        });
+        [$domain] = $this->ownedDomain('godaddy', ['api_key' => 'synthetic-key', 'api_secret' => 'synthetic-secret']);
+
+        $result = app(AlphaLinkRegistrarChangeDomainDnsRecordWriter::class)->setHosts($domain, [[
+            'host' => '@', 'address' => '203.0.113.12', 'type' => 'A', 'ttl' => '60',
+        ], [
+            'host' => '@', 'address' => '2001:db8::12', 'type' => 'AAAA', 'ttl' => '60',
+        ], [
+            'host' => '@', 'address' => 'example.co.uk', 'type' => 'MX', 'ttl' => '60',
+        ], [
+            'host' => '@', 'address' => 'example.co.uk', 'type' => 'MX', 'ttl' => '60',
+        ], [
+            'host' => '_dmarc', 'address' => 'v=DMARC1; p=none', 'type' => 'TXT', 'ttl' => '60',
+        ], [
+            'host' => '_dmarc', 'address' => 'v=DMARC1; p=none', 'type' => 'TXT', 'ttl' => '60',
+        ]]);
+
+        self::assertTrue($result);
+        self::assertCount(1, $requests);
+        self::assertSame([
+            ['type' => 'A', 'name' => '@', 'data' => '203.0.113.12', 'ttl' => 600],
+            ['type' => 'AAAA', 'name' => '@', 'data' => '2001:db8::12', 'ttl' => 600],
+            ['type' => 'MX', 'name' => '@', 'data' => 'example.co.uk', 'ttl' => 600, 'priority' => 10],
+            ['type' => 'TXT', 'name' => '_dmarc', 'data' => 'v=DMARC1; p=none', 'ttl' => 600],
+        ], $requests[0][2]);
+    }
+
+    public function test_cloudflare_deletes_conflicting_cname_and_matches_unquoted_txt_response(): void
+    {
+        $zoneId = str_repeat('a', 32);
+        $cnameId = str_repeat('c', 32);
+        $dnsRecords = [[
+            'id' => $cnameId, 'type' => 'CNAME', 'name' => 'www.example.co.uk',
+            'content' => 'example.co.uk', 'ttl' => 300,
+        ]];
+        Http::fake(function ($request) use ($zoneId, &$dnsRecords) {
+            if (str_contains($request->url(), '/zones?')) {
+                return Http::response([
+                    'success' => true,
+                    'result' => [['id' => $zoneId, 'name' => 'example.co.uk']],
+                    'result_info' => ['total_pages' => 1],
+                ]);
+            }
+            if (str_ends_with($request->url(), '/dns_records/batch')) {
+                foreach ($request->data()['deletes'] ?? [] as $record) {
+                    $dnsRecords = array_values(array_filter($dnsRecords, static fn (array $current): bool => ($current['id'] ?? null) !== ($record['id'] ?? null)));
+                }
+                foreach ($request->data()['posts'] ?? [] as $index => $record) {
+                    if ($record['type'] === 'TXT') {
+                        $record['content'] = trim((string) $record['content'], '"');
+                    }
+                    $dnsRecords[] = [...$record, 'id' => str_pad(dechex($index + 1), 32, '0', STR_PAD_LEFT)];
+                }
+
+                return Http::response(['success' => true, 'result' => ['deletes' => $request->data()['deletes'] ?? [], 'posts' => $request->data()['posts'] ?? []]]);
+            }
+
+            return Http::response(['success' => true, 'result' => $dnsRecords, 'result_info' => ['total_pages' => 1]]);
+        });
+        [$domain] = $this->ownedDomain('cloudflare', ['api_key' => 'synthetic-cloudflare-token']);
+        $domain->forceFill(['provider_domain_id' => $zoneId])->save();
+
+        $result = app(AlphaLinkBulkInstallDomainDnsRecordWriter::class)->setHosts($domain, [[
+            'host' => '@', 'address' => '203.0.113.12', 'type' => 'A', 'ttl' => '60',
+        ], [
+            'host' => 'www', 'address' => '203.0.113.12', 'type' => 'A', 'ttl' => '60',
+        ], [
+            'host' => '@', 'address' => 'v=spf1 ip4:203.0.113.12 -all', 'type' => 'TXT', 'ttl' => '60',
+        ]]);
+
+        self::assertTrue($result);
+        $batchPayloads = Http::recorded(fn ($request) => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/dns_records/batch'))
+            ->map(static fn ($pair) => $pair[0]->data())
+            ->values()
+            ->all();
+        self::assertSame(['deletes' => [['id' => $cnameId]]], $batchPayloads[0]);
+    }
+
+    public function test_registry_lookup_and_dns_write_fall_back_across_saved_authenticated_registries(): void
+    {
+        $zoneId = str_repeat('a', 32);
+        $dnsRecords = [];
+        Http::fake(function ($request) use ($zoneId, &$dnsRecords) {
+            if (str_starts_with($request->url(), 'https://api.godaddy.com/')) {
+                return Http::response(['code' => 'NOT_FOUND'], 404);
+            }
+            if (str_contains($request->url(), '/zones?')) {
+                return Http::response([
+                    'success' => true,
+                    'result' => [['id' => $zoneId, 'name' => 'example.co.uk']],
+                    'result_info' => ['total_pages' => 1],
+                ]);
+            }
+            if (str_ends_with($request->url(), '/dns_records/batch')) {
+                foreach ($request->data()['posts'] ?? [] as $index => $record) {
+                    $dnsRecords[] = [...$record, 'id' => str_pad(dechex($index + 1), 32, '0', STR_PAD_LEFT)];
+                }
+
+                return Http::response(['success' => true, 'result' => ['posts' => $request->data()['posts'] ?? []]]);
+            }
+
+            return Http::response(['success' => true, 'result' => $dnsRecords, 'result_info' => ['total_pages' => 1]]);
+        });
+
+        [$domain] = $this->ownedDomain('godaddy', ['api_key' => 'synthetic-key', 'api_secret' => 'synthetic-secret']);
+        DomainProvider::query()->create([
+            'workspace_id' => $domain->workspace_id,
+            'name' => 'Fallback Cloudflare',
+            'type' => 'cloudflare',
+            'is_active' => true,
+            'api_key' => 'synthetic-cloudflare-token',
+        ]);
+
+        $writer = app(AlphaLinkBulkInstallDomainDnsRecordWriter::class);
+        self::assertTrue($writer->isDomainAvailable($domain));
+        self::assertTrue($writer->setHosts($domain, [[
+            'host' => '@', 'address' => '203.0.113.12', 'type' => 'A', 'ttl' => '60',
+        ]]));
+    }
+
     /** @param array<string, mixed> $credentials @return array{SendingDomain, DomainProvider} */
     private function ownedDomain(string $type, array $credentials): array
     {

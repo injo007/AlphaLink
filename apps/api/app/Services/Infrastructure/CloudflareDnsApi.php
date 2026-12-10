@@ -63,7 +63,11 @@ class CloudflareDnsApi
 
     public function zoneIdForExactDomain(DomainProvider $provider, string $domainName, ?string $savedZoneId = null): string
     {
-        $matching = array_values(array_filter($this->listZones($provider), static fn (array $zone): bool => strcasecmp((string) ($zone['name'] ?? ''), $domainName) === 0));
+        $normalizedDomain = strtolower(rtrim(trim($domainName), '.'));
+        $matching = array_values(array_filter(
+            $this->listZones($provider),
+            static fn (array $zone): bool => strtolower(rtrim(trim((string) ($zone['name'] ?? '')), '.')) === $normalizedDomain,
+        ));
         if (count($matching) !== 1) {
             throw new CloudflareDnsApiException('The selected domain does not have exactly one matching Cloudflare zone.');
         }
@@ -235,6 +239,7 @@ class CloudflareDnsApi
         }
 
         $desiredGroups = [];
+        $desiredNames = [];
         foreach ($records as $record) {
             $type = strtoupper($record['type']);
             if (! in_array($type, ['A', 'AAAA', 'MX', 'TXT'], true)) {
@@ -267,6 +272,7 @@ class CloudflareDnsApi
             }
 
             $key = strtolower($recordName).'|'.$type;
+            $desiredNames[strtolower($recordName)] = true;
             $desiredGroups[$key][json_encode($body, JSON_THROW_ON_ERROR)] = $body;
         }
 
@@ -280,7 +286,8 @@ class CloudflareDnsApi
             $type = strtoupper((string) ($item['type'] ?? ''));
             $name = strtolower(rtrim((string) ($item['name'] ?? ''), '.'));
             $key = $name.'|'.$type;
-            if (! isset($desiredGroups[$key])) {
+            $isConflictingCname = $type === 'CNAME' && isset($desiredNames[$name]);
+            if (! isset($desiredGroups[$key]) && ! $isConflictingCname) {
                 continue;
             }
             if ($type === 'TXT' && ! $this->isManagedEmailAuthTxt((string) ($item['content'] ?? ''))) {
@@ -584,10 +591,13 @@ class CloudflareDnsApi
                     continue;
                 }
 
+                $rawContent = (string) ($item['content'] ?? '');
                 $body = [
                     'type' => $type,
                     'name' => $name,
-                    'content' => (string) ($item['content'] ?? ''),
+                    'content' => $type === 'TXT' && trim($rawContent) !== ''
+                        ? $this->cloudflareTxtContent($rawContent)
+                        : $rawContent,
                     'ttl' => (int) ($item['ttl'] ?? 0),
                 ];
                 if (in_array($type, ['A', 'AAAA'], true)) {
@@ -651,7 +661,7 @@ class CloudflareDnsApi
 
         return Http::baseUrl(self::API_BASE)
             ->acceptJson()
-            ->withToken($provider->api_key)
+            ->withToken(trim((string) $provider->api_key))
             ->timeout(30);
     }
 

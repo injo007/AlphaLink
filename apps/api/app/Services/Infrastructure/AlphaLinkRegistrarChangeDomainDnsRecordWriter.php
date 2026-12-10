@@ -17,17 +17,13 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
 
     public function isDomainAvailable(SendingDomain $domain): bool
     {
-        $provider = $this->providerFor($domain);
-        if (! $provider instanceof DomainProvider || ! $provider->is_active) {
-            return false;
+        foreach ($this->candidateProvidersFor($domain) as $provider) {
+            if ($this->providerHasDomain($provider, $domain)) {
+                return true;
+            }
         }
 
-        return match (strtolower((string) $provider->type)) {
-            'cloudflare' => $this->hasCloudflareZone($provider, $domain),
-            'namecheap' => $this->hasNamecheapDomain($provider, (string) $domain->name),
-            'godaddy' => $this->hasGoDaddyDomain($provider, (string) $domain->name),
-            default => false,
-        };
+        return false;
     }
 
     public function isAssignmentDomainAvailable(SendingDomain $domain): bool
@@ -48,13 +44,17 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
 
     public function cleanDomainRecords(SendingDomain $domain): bool
     {
-        $provider = $this->providerFor($domain);
-        if (! $provider instanceof DomainProvider || ! $provider->is_active) {
-            return false;
-        }
+        foreach ($this->candidateProvidersFor($domain) as $provider) {
+            if (strtolower((string) $provider->type) !== 'cloudflare') {
+                continue;
+            }
 
-        if (strtolower((string) $provider->type) === 'cloudflare') {
-            $zoneId = $this->cloudflareDnsApi->zoneIdForExactDomain($provider, (string) $domain->name, $domain->provider_domain_id);
+            if (! $this->hasCloudflareZone($provider, $domain, $this->isPrimaryProvider($provider, $domain))) {
+                continue;
+            }
+
+            $savedZoneId = $this->isPrimaryProvider($provider, $domain) ? $this->cloudflareSavedZoneId($domain) : null;
+            $zoneId = $this->cloudflareDnsApi->zoneIdForExactDomain($provider, (string) $domain->name, $savedZoneId);
             $this->cloudflareDnsApi->purgeZoneDnsRecords($provider, $zoneId, (string) $domain->name);
 
             return true;
@@ -65,18 +65,67 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
 
     public function setHosts(SendingDomain $domain, array $records): bool
     {
-        $provider = $this->providerFor($domain);
-        if (! $provider instanceof DomainProvider || ! $provider->is_active) {
+        if ($domain->domains_provider_id === null && $records === []) {
             return false;
         }
 
-        if (strtolower((string) $provider->type) === 'cloudflare') {
-            $zoneId = $this->cloudflareDnsApi->zoneIdForExactDomain($provider, (string) $domain->name, $domain->provider_domain_id);
-
-            return $this->cloudflareDnsApi->synchronizeInstallerRecords($provider, $zoneId, (string) $domain->name, $records);
+        $candidates = $this->candidateProvidersFor($domain);
+        if ($candidates === []) {
+            return false;
         }
 
-        return $this->setHostsWithProvider($provider, $domain->name, $records, (string) $domain->provider_domain_id);
+        if (count($candidates) === 1 && $this->isPrimaryProvider($candidates[0], $domain)) {
+            $provider = $candidates[0];
+            if (strtolower((string) $provider->type) === 'cloudflare') {
+                $zoneId = $this->cloudflareDnsApi->zoneIdForExactDomain(
+                    $provider,
+                    (string) $domain->name,
+                    $this->cloudflareSavedZoneId($domain),
+                );
+
+                return $this->cloudflareDnsApi->synchronizeInstallerRecords($provider, $zoneId, (string) $domain->name, $records);
+            }
+
+            return $this->setHostsWithProvider($provider, $domain->name, $records, (string) $domain->provider_domain_id);
+        }
+
+        $primaryCloudflareException = null;
+        foreach ($candidates as $provider) {
+            $isPrimary = $this->isPrimaryProvider($provider, $domain);
+            $type = strtolower((string) $provider->type);
+
+            if ($type === 'cloudflare') {
+                try {
+                    $savedZoneId = $isPrimary ? $this->cloudflareSavedZoneId($domain) : null;
+                    $zoneId = $this->cloudflareDnsApi->zoneIdForExactDomain($provider, (string) $domain->name, $savedZoneId);
+                    if ($this->cloudflareDnsApi->synchronizeInstallerRecords($provider, $zoneId, (string) $domain->name, $records)) {
+                        return true;
+                    }
+                } catch (CloudflareDnsApiException $exception) {
+                    if ($isPrimary) {
+                        $primaryCloudflareException = $exception;
+                    }
+                } catch (Throwable) {
+                    // Try the next saved authenticated registry.
+                }
+
+                continue;
+            }
+
+            if (! $this->providerHasDomain($provider, $domain)) {
+                continue;
+            }
+
+            if ($this->setHostsWithProvider($provider, $domain->name, $records, $isPrimary ? (string) $domain->provider_domain_id : '')) {
+                return true;
+            }
+        }
+
+        if ($primaryCloudflareException instanceof CloudflareDnsApiException) {
+            throw $primaryCloudflareException;
+        }
+
+        return false;
     }
 
     public function setAssignmentHosts(SendingDomain $domain, array $records): bool
@@ -124,13 +173,72 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
             ->first();
     }
 
-    private function hasCloudflareZone(DomainProvider $provider, SendingDomain $domain): bool
+    /** @return list<DomainProvider> */
+    private function candidateProvidersFor(SendingDomain $domain): array
+    {
+        $candidates = [];
+        $seenIds = [];
+
+        if ($domain->domains_provider_id !== null) {
+            $primary = $this->providerFor($domain);
+            if ($primary instanceof DomainProvider && $primary->is_active) {
+                $candidates[] = $primary;
+                $seenIds[(string) $primary->getKey()] = true;
+            }
+        }
+
+        $others = DomainProvider::query()
+            ->where('is_active', true)
+            ->where(fn ($query) => $query->whereNull('workspace_id')->orWhere('workspace_id', $domain->workspace_id))
+            ->orderByRaw("CASE LOWER(type) WHEN 'cloudflare' THEN 0 WHEN 'godaddy' THEN 1 WHEN 'namecheap' THEN 2 ELSE 3 END")
+            ->orderBy('id')
+            ->get();
+
+        foreach ($others as $other) {
+            $key = (string) $other->getKey();
+            if (! isset($seenIds[$key])) {
+                $candidates[] = $other;
+                $seenIds[$key] = true;
+            }
+        }
+
+        return $candidates;
+    }
+
+    private function isPrimaryProvider(DomainProvider $provider, SendingDomain $domain): bool
+    {
+        return $domain->domains_provider_id !== null
+            && (string) $provider->getKey() === (string) $domain->domains_provider_id;
+    }
+
+    private function cloudflareSavedZoneId(SendingDomain $domain): ?string
+    {
+        $saved = trim((string) $domain->provider_domain_id);
+
+        return preg_match('/\A[a-f0-9]{32}\z/i', $saved) === 1 ? $saved : null;
+    }
+
+    private function providerHasDomain(DomainProvider $provider, SendingDomain $domain): bool
+    {
+        if (! $provider->is_active) {
+            return false;
+        }
+
+        return match (strtolower((string) $provider->type)) {
+            'cloudflare' => $this->hasCloudflareZone($provider, $domain, $this->isPrimaryProvider($provider, $domain)),
+            'namecheap' => $this->hasNamecheapDomain($provider, (string) $domain->name),
+            'godaddy' => $this->hasGoDaddyDomain($provider, (string) $domain->name),
+            default => false,
+        };
+    }
+
+    private function hasCloudflareZone(DomainProvider $provider, SendingDomain $domain, bool $useSavedZoneId = true): bool
     {
         try {
             $this->cloudflareDnsApi->zoneIdForExactDomain(
                 $provider,
                 (string) $domain->name,
-                $domain->provider_domain_id,
+                $useSavedZoneId ? $this->cloudflareSavedZoneId($domain) : null,
             );
 
             return true;
@@ -180,16 +288,20 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
 
     private function hasGoDaddyDomain(DomainProvider $provider, string $domain): bool
     {
-        if (mb_strlen((string) $provider->api_key) < 4 || mb_strlen((string) $provider->api_secret) < 4) {
+        $apiKey = trim((string) $provider->api_key);
+        $apiSecret = trim((string) $provider->api_secret);
+        $domain = trim($domain);
+        if (mb_strlen($apiKey) < 4 || mb_strlen($apiSecret) < 4 || $domain === '') {
             return false;
         }
 
         try {
             return Http::baseUrl('https://api.godaddy.com/')
+                ->acceptJson()
                 ->timeout(10)
                 ->retry(1)
-                ->withHeaders(['Authorization' => "sso-key {$provider->api_key}:{$provider->api_secret}"])
-                ->get('v1/domains/'.$domain)
+                ->withHeaders(['Authorization' => "sso-key {$apiKey}:{$apiSecret}"])
+                ->get('v1/domains/'.rawurlencode($domain))
                 ->successful();
         } catch (Throwable) {
             return false;
@@ -234,7 +346,15 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
             'TLD' => implode('.', $labels),
         ];
 
-        foreach ($this->filterRecords($records) as $index => $record) {
+        $seenRecords = [];
+        $index = 0;
+        foreach ($this->filterRecords($records) as $record) {
+            $dedupeKey = strtoupper($record['type']).'|'.strtolower(trim($record['host'])).'|'.trim($record['address']);
+            if (isset($seenRecords[$dedupeKey])) {
+                continue;
+            }
+            $seenRecords[$dedupeKey] = true;
+
             $parameters["HostName{$index}"] = $record['host'];
             $parameters["Address{$index}"] = $record['address'];
             $parameters["RecordType{$index}"] = $record['type'];
@@ -242,6 +362,7 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
             if ($record['type'] === 'MX') {
                 $parameters["MXPre{$index}"] = '10';
             }
+            $index++;
         }
 
         $response = Http::asForm()->timeout(60)->retry(2)->post('https://api.namecheap.com/xml.response', $parameters);
@@ -262,26 +383,38 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
     /** @param list<array{host: string, address: string, type: string, ttl: string}> $records */
     private function setGoDaddyHosts(DomainProvider $provider, string $domain, array $records): bool
     {
-        if (mb_strlen((string) $provider->api_key) < 4 || mb_strlen((string) $provider->api_secret) < 4) {
+        $apiKey = trim((string) $provider->api_key);
+        $apiSecret = trim((string) $provider->api_secret);
+        $domain = trim($domain);
+        if (mb_strlen($apiKey) < 4 || mb_strlen($apiSecret) < 4 || $domain === '') {
             return false;
         }
 
         $request = Http::baseUrl('https://api.godaddy.com/')
+            ->acceptJson()
             ->timeout(60)
             ->retry(2)
-            ->withHeaders(['Authorization' => "sso-key {$provider->api_key}:{$provider->api_secret}"]);
+            ->withHeaders(['Authorization' => "sso-key {$apiKey}:{$apiSecret}"]);
 
         $replacement = [];
+        $seen = [];
         foreach ($this->filterRecords($records) as $record) {
             $type = strtoupper($record['type']);
             if (in_array($type, ['NS', 'SOA'], true)) {
                 continue;
             }
             $name = trim($record['host']) !== '' ? trim($record['host']) : '@';
+            $data = trim((string) $record['address']);
+            $dedupeKey = $type.'|'.strtolower($name).'|'.$data;
+            if (isset($seen[$dedupeKey])) {
+                continue;
+            }
+            $seen[$dedupeKey] = true;
+
             $replacement[] = [
                 'type' => $type,
                 'name' => $name,
-                'data' => $record['address'],
+                'data' => $data,
                 'ttl' => max((int) $record['ttl'], 600),
                 ...($type === 'MX' ? ['priority' => 10] : []),
             ];

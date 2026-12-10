@@ -224,7 +224,7 @@ class AlphaLinkCentos9ReinstallWorkflow
                     ];
                 }
                 $additionalARecords = [];
-                $providerAvailable = $selectedDomain->is_our && $this->assignmentDnsWriter->isAssignmentDomainAvailable($selectedDomain);
+                $providerAvailable = $this->assignmentDnsWriter->isAssignmentDomainAvailable($selectedDomain);
                 if (! $providerAvailable) {
                     $log(sprintf('DNS zone %s is managed manually; reinstall will not call its DNS provider. Selected sending and HTTPS tracking hostnames are checked individually.', $selectedDomain->name));
                     $this->domainRecords->logManualAssignmentRecords(

@@ -28,18 +28,25 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
 
     public function isAssignmentDomainAvailable(SendingDomain $domain): bool
     {
-        $provider = $this->providerFor($domain);
-        if (! $provider instanceof DomainProvider || ! $provider->is_active || strtolower((string) $provider->type) !== 'cloudflare') {
-            return false;
+        foreach ($this->candidateProvidersFor($domain) as $provider) {
+            $type = strtolower((string) $provider->type);
+            if ($type === 'cloudflare') {
+                try {
+                    $savedZoneId = $this->isPrimaryProvider($provider, $domain) ? $this->cloudflareSavedZoneId($domain) : null;
+                    $this->cloudflareDnsApi->zoneForManagedHostname($provider, (string) $domain->name, $savedZoneId);
+
+                    return true;
+                } catch (Throwable) {
+                    continue;
+                }
+            }
+
+            if ($type === 'godaddy' && $this->goDaddyDomainFor($provider, (string) $domain->name) !== null) {
+                return true;
+            }
         }
 
-        try {
-            $this->cloudflareDnsApi->zoneForManagedHostname($provider, (string) $domain->name, $domain->provider_domain_id);
-
-            return true;
-        } catch (Throwable) {
-            return false;
-        }
+        return false;
     }
 
     public function cleanDomainRecords(SendingDomain $domain): bool
@@ -130,24 +137,70 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
 
     public function setAssignmentHosts(SendingDomain $domain, array $records): bool
     {
-        $provider = $this->providerFor($domain);
-        if (! $provider instanceof DomainProvider || ! $provider->is_active) {
+        $candidates = $this->candidateProvidersFor($domain);
+        if ($candidates === []) {
             return false;
         }
-        if (strtolower((string) $provider->type) !== 'cloudflare') {
+
+        $domainName = strtolower(rtrim(trim((string) $domain->name), '.'));
+        $primaryException = null;
+        $hasSupportedProvider = false;
+
+        foreach ($candidates as $provider) {
+            $isPrimary = $this->isPrimaryProvider($provider, $domain);
+            $type = strtolower((string) $provider->type);
+
+            if ($type === 'cloudflare') {
+                $hasSupportedProvider = true;
+                try {
+                    $savedZoneId = $isPrimary ? $this->cloudflareSavedZoneId($domain) : null;
+                    $zone = $this->cloudflareDnsApi->zoneForManagedHostname($provider, $domainName, $savedZoneId);
+                    $fqdnRecords = array_map(static function (array $record) use ($domainName): array {
+                        $host = strtolower(rtrim(trim((string) $record['host']), '.'));
+                        $record['host'] = $host === '@' ? $domainName : $host.'.'.$domainName;
+
+                        return $record;
+                    }, $records);
+
+                    if ($this->cloudflareDnsApi->ensureAssignmentRecords($provider, $zone['id'], $zone['name'], $fqdnRecords)) {
+                        return true;
+                    }
+                } catch (Throwable $exception) {
+                    if ($isPrimary || count($candidates) === 1) {
+                        $primaryException = $exception;
+                    }
+                }
+
+                continue;
+            }
+
+            if ($type === 'godaddy') {
+                $goDaddyDomain = $this->goDaddyDomainFor($provider, $domainName);
+                if ($goDaddyDomain === null) {
+                    continue;
+                }
+                $hasSupportedProvider = true;
+                try {
+                    if ($this->setGoDaddyAssignmentHosts($provider, $goDaddyDomain, $domainName, $records)) {
+                        return true;
+                    }
+                } catch (Throwable $exception) {
+                    if ($isPrimary || count($candidates) === 1) {
+                        $primaryException = $exception;
+                    }
+                }
+            }
+        }
+
+        if ($primaryException instanceof Throwable) {
+            throw $primaryException;
+        }
+
+        if (! $hasSupportedProvider) {
             throw new \RuntimeException('Non-destructive multi-domain DNS provisioning is unavailable for the selected provider.');
         }
 
-        $zone = $this->cloudflareDnsApi->zoneForManagedHostname($provider, (string) $domain->name, $domain->provider_domain_id);
-        $domainName = strtolower(rtrim((string) $domain->name, '.'));
-        $records = array_map(static function (array $record) use ($domainName): array {
-            $host = strtolower(rtrim((string) $record['host'], '.'));
-            $record['host'] = $host === '@' ? $domainName : $host.'.'.$domainName;
-
-            return $record;
-        }, $records);
-
-        return $this->cloudflareDnsApi->ensureAssignmentRecords($provider, $zone['id'], $zone['name'], $records);
+        return false;
     }
 
     /** @param list<array{host: string, address: string, type: string, ttl: string}> $records */
@@ -284,6 +337,125 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
         } catch (Throwable) {
             return false;
         }
+    }
+
+    private function goDaddyDomainFor(DomainProvider $provider, string $hostname): ?string
+    {
+        $hostname = strtolower(rtrim(trim($hostname), '.'));
+        if ($hostname === '' || ! str_contains($hostname, '.')) {
+            return null;
+        }
+
+        $labels = explode('.', $hostname);
+        while (count($labels) >= 2) {
+            $candidate = implode('.', $labels);
+            if ($this->hasGoDaddyDomain($provider, $candidate)) {
+                return $candidate;
+            }
+            array_shift($labels);
+        }
+
+        return null;
+    }
+
+    /** @param list<array{host: string, address: string, type: string, ttl: string}> $records */
+    private function setGoDaddyAssignmentHosts(
+        DomainProvider $provider,
+        string $goDaddyDomain,
+        string $domainName,
+        array $records,
+    ): bool {
+        $apiKey = trim((string) $provider->api_key);
+        $apiSecret = trim((string) $provider->api_secret);
+        $goDaddyDomain = strtolower(rtrim(trim($goDaddyDomain), '.'));
+        $domainName = strtolower(rtrim(trim($domainName), '.'));
+        if (mb_strlen($apiKey) < 4 || mb_strlen($apiSecret) < 4 || $goDaddyDomain === '') {
+            return false;
+        }
+
+        $groups = [];
+        $seen = [];
+        foreach ($this->filterRecords($records) as $record) {
+            $type = strtoupper(trim((string) $record['type']));
+            if (! in_array($type, ['A', 'AAAA', 'MX', 'TXT'], true)) {
+                continue;
+            }
+            $host = strtolower(rtrim(trim((string) $record['host']), '.'));
+            $fqdn = $host === '@'
+                ? $domainName
+                : (($host === $domainName || str_ends_with($host, '.'.$domainName)) ? $host : $host.'.'.$domainName);
+            if ($fqdn === $goDaddyDomain) {
+                $name = '@';
+            } elseif (str_ends_with($fqdn, '.'.$goDaddyDomain)) {
+                $name = substr($fqdn, 0, -strlen('.'.$goDaddyDomain));
+            } else {
+                continue;
+            }
+
+            $data = trim((string) $record['address']);
+            $dedupeKey = $type.'|'.$name.'|'.$data;
+            if (isset($seen[$dedupeKey])) {
+                continue;
+            }
+            $seen[$dedupeKey] = true;
+
+            $groups[$type.'|'.$name][] = [
+                'data' => $data,
+                'ttl' => max((int) $record['ttl'], 600),
+                ...($type === 'MX' ? ['priority' => 10] : []),
+            ];
+        }
+
+        if ($groups === []) {
+            return true;
+        }
+
+        $request = Http::baseUrl('https://api.godaddy.com/')
+            ->acceptJson()
+            ->timeout(60)
+            ->retry(2)
+            ->withHeaders(['Authorization' => "sso-key {$apiKey}:{$apiSecret}"]);
+
+        foreach ($groups as $key => $entries) {
+            [$type, $name] = explode('|', $key, 2);
+            $payload = $entries;
+
+            if ($type === 'TXT') {
+                $existingResponse = $request->get('v1/domains/'.rawurlencode($goDaddyDomain).'/records/TXT/'.rawurlencode($name));
+                if ($existingResponse->successful() && is_array($existingResponse->json())) {
+                    $preserved = [];
+                    $seenTxt = [];
+                    foreach ($entries as $entry) {
+                        $seenTxt[$entry['data']] = true;
+                    }
+                    foreach ($existingResponse->json() as $existing) {
+                        if (! is_array($existing)) {
+                            continue;
+                        }
+                        $existingData = trim((string) ($existing['data'] ?? ''));
+                        if ($existingData === '' || $this->isManagedEmailAuthTxt($existingData) || isset($seenTxt[$existingData])) {
+                            continue;
+                        }
+                        $seenTxt[$existingData] = true;
+                        $preserved[] = [
+                            'data' => $existingData,
+                            'ttl' => max((int) ($existing['ttl'] ?? 600), 600),
+                        ];
+                    }
+                    $payload = array_merge($preserved, $entries);
+                }
+            }
+
+            $response = $request->put(
+                'v1/domains/'.rawurlencode($goDaddyDomain).'/records/'.rawurlencode($type).'/'.rawurlencode($name),
+                $payload,
+            );
+            if (! $response->successful()) {
+                throw new \RuntimeException('GoDaddy rejected DNS update for '.$name.'.'.$goDaddyDomain.' ('.$type.', HTTP '.$response->status().').');
+            }
+        }
+
+        return true;
     }
 
     private function hasGoDaddyDomain(DomainProvider $provider, string $domain): bool

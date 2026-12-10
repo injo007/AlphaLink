@@ -209,11 +209,9 @@ class AlphaLinkCentos9InstallWorkflow
 
         $domainProviderReady = [];
         foreach ($domainsById as $domainId => $selectedDomain) {
-            $domainProviderReady[$domainId] = ! $selectedDomain->is_our
-                ? false
-                : ($assignmentPlan !== null
-                    ? $this->assignmentDnsWriter->isAssignmentDomainAvailable($selectedDomain)
-                    : $dnsWriter->isDomainAvailable($selectedDomain));
+            $domainProviderReady[$domainId] = $assignmentPlan !== null
+                ? $this->assignmentDnsWriter->isAssignmentDomainAvailable($selectedDomain)
+                : (! $selectedDomain->is_our ? false : $dnsWriter->isDomainAvailable($selectedDomain));
         }
         $primaryDomainId = (string) $primaryDomain->getKey();
         $primaryDomainReady = $domainProviderReady[$primaryDomainId] ?? false;
@@ -352,7 +350,7 @@ class AlphaLinkCentos9InstallWorkflow
                         ];
                     }
                 }
-                if (! $selectedDomain->is_our || ! ($domainProviderReady[$dnsGroup['domain_id']] ?? false)) {
+                if (! ($domainProviderReady[$dnsGroup['domain_id']] ?? false)) {
                     $log(sprintf(
                         '%s DNS zone for %s is managed manually; selected sending and HTTPS tracking hostnames are checked individually. No provider records will be changed, and setup continues with missing DNS pending.',
                         $selectedDomain->is_our ? 'Provider-managed' : 'External',

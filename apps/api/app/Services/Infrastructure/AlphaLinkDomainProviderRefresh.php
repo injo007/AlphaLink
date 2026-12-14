@@ -44,6 +44,7 @@ class AlphaLinkDomainProviderRefresh
             $details = match (strtolower((string) $provider->type)) {
                 'namecheap' => $this->namecheapDomain($provider, $domain->name, $clientIp),
                 'godaddy' => $this->godaddyDomain($provider, $domain->name),
+                'dynadot' => $this->dynadotDomain($provider, $domain->name),
                 default => [],
             };
         } catch (Throwable) {
@@ -136,6 +137,35 @@ class AlphaLinkDomainProviderRefresh
             'have_who_is' => ($record['exposeWhois'] ?? true) === false,
             'have_renew' => (bool) ($record['renewAuto'] ?? false),
             'expire_at' => CarbonImmutable::parse((string) ($record['expires'] ?? ''))->toDateString(),
+        ];
+    }
+
+    /** @return array{have_who_is: bool, have_renew: bool, expire_at: ?string} */
+    private function dynadotDomain(DomainProvider $provider, string $domain): array
+    {
+        if (mb_strlen(trim((string) $provider->api_key)) < 4) {
+            return [];
+        }
+
+        $info = app(DynadotDnsApi::class)->domainInfo($provider, $domain);
+        $rawExpiration = trim((string) ($info['Expiration'] ?? ''));
+        $expireAt = null;
+        if ($rawExpiration !== '') {
+            if (ctype_digit($rawExpiration)) {
+                $ts = (int) $rawExpiration;
+                if ($ts > 9_999_999_999) {
+                    $ts = intdiv($ts, 1000);
+                }
+                $expireAt = CarbonImmutable::createFromTimestampUTC($ts)->toDateString();
+            } else {
+                $expireAt = CarbonImmutable::parse($rawExpiration)->toDateString();
+            }
+        }
+
+        return [
+            'have_who_is' => in_array(strtolower(trim((string) ($info['Privacy'] ?? ''))), ['full', 'partial', 'on', 'yes', 'true'], true),
+            'have_renew' => str_contains(strtolower(trim((string) ($info['RenewOption'] ?? ''))), 'auto'),
+            'expire_at' => $expireAt,
         ];
     }
 }

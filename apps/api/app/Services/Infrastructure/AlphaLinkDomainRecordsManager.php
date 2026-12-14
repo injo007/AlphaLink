@@ -18,7 +18,10 @@ class AlphaLinkDomainRecordsManager
         'ns02.domaincontrol.com',
     ];
 
-    public function __construct(private readonly AlphaLinkDomainRecordsHostWriter $hostWriter) {}
+    public function __construct(
+        private readonly AlphaLinkDomainRecordsHostWriter $hostWriter,
+        private readonly DynadotDnsApi $dynadotDnsApi = new DynadotDnsApi,
+    ) {}
 
     /**
      * @return array{
@@ -66,6 +69,20 @@ class AlphaLinkDomainRecordsManager
     /** @return array{status: bool, data: array<int, array<string, mixed>>|string} */
     private function loadHosts(DomainProvider $provider, string $domain): array
     {
+        if (strtolower($provider->type) === 'dynadot') {
+            if (blank($provider->api_key)) {
+                return ['status' => false, 'data' => 'Could not get domain hosts'];
+            }
+
+            try {
+                $dns = $this->dynadotDnsApi->getDns($provider, $domain);
+
+                return ['status' => true, 'data' => $dns['hosts']];
+            } catch (\Throwable) {
+                return ['status' => false, 'data' => 'Could not get domain hosts'];
+            }
+        }
+
         if (strtolower($provider->type) === 'godaddy') {
             if (blank($provider->api_key) || blank($provider->api_secret)) {
                 return ['status' => false, 'data' => 'Could not get domain hosts'];
@@ -114,6 +131,34 @@ class AlphaLinkDomainRecordsManager
     /** @return array{status: bool, data: array<int, array{nameserver: string}>|string} */
     private function loadNameservers(DomainProvider $provider, string $domain): array
     {
+        if (strtolower($provider->type) === 'dynadot') {
+            if (blank($provider->api_key)) {
+                return ['status' => false, 'data' => 'Could not get domain nameservers'];
+            }
+
+            try {
+                $info = $this->dynadotDnsApi->domainInfo($provider, $domain);
+                $nsSettings = is_array($info['NameServerSettings'] ?? null) ? $info['NameServerSettings'] : [];
+                $rawServers = $nsSettings['NameServers'] ?? $nsSettings['Nameservers'] ?? $nsSettings['ServerList'] ?? [];
+                $nameservers = [];
+                if (is_array($rawServers)) {
+                    foreach ($rawServers as $entry) {
+                        $ns = is_array($entry)
+                            ? (string) ($entry['ServerName'] ?? $entry['Name'] ?? '')
+                            : (is_string($entry) ? $entry : '');
+                        $ns = trim($ns);
+                        if ($ns !== '') {
+                            $nameservers[] = ['nameserver' => $ns];
+                        }
+                    }
+                }
+
+                return ['status' => true, 'data' => $nameservers];
+            } catch (\Throwable) {
+                return ['status' => false, 'data' => 'Could not get domain nameservers'];
+            }
+        }
+
         if (strtolower($provider->type) === 'godaddy') {
             if (blank($provider->api_key) || blank($provider->api_secret)) {
                 return ['status' => false, 'data' => 'Could not get domain nameservers'];
@@ -174,6 +219,18 @@ class AlphaLinkDomainRecordsManager
         foreach ($data as $row) {
             if (is_array($row) && is_string($row['nameserver'] ?? null)) {
                 $nameservers[] = $row['nameserver'];
+            }
+        }
+
+        if (strtolower($provider->type) === 'dynadot') {
+            if (blank($provider->api_key) || $nameservers === []) {
+                return false;
+            }
+
+            try {
+                return $this->dynadotDnsApi->setNameservers($provider, $domain, $nameservers);
+            } catch (\Throwable) {
+                return false;
             }
         }
 

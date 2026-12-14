@@ -13,7 +13,10 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
 {
     private const ALLOWED_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'SOA', 'SRV', 'TXT'];
 
-    public function __construct(private readonly CloudflareDnsApi $cloudflareDnsApi) {}
+    public function __construct(
+        private readonly CloudflareDnsApi $cloudflareDnsApi,
+        private readonly DynadotDnsApi $dynadotDnsApi = new DynadotDnsApi,
+    ) {}
 
     public function isDomainAvailable(SendingDomain $domain): bool
     {
@@ -42,6 +45,10 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
             }
 
             if ($type === 'godaddy' && $this->goDaddyDomainFor($provider, (string) $domain->name) !== null) {
+                return true;
+            }
+
+            if ($type === 'dynadot' && $this->dynadotDnsApi->resolveDomainForHostname($provider, (string) $domain->name) !== null) {
                 return true;
             }
         }
@@ -189,6 +196,25 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
                         $primaryException = $exception;
                     }
                 }
+
+                continue;
+            }
+
+            if ($type === 'dynadot') {
+                $dynadotDomain = $this->dynadotDnsApi->resolveDomainForHostname($provider, $domainName);
+                if ($dynadotDomain === null) {
+                    continue;
+                }
+                $hasSupportedProvider = true;
+                try {
+                    if ($this->dynadotDnsApi->ensureAssignmentRecords($provider, $dynadotDomain, $domainName, $records)) {
+                        return true;
+                    }
+                } catch (Throwable $exception) {
+                    if ($isPrimary || count($candidates) === 1) {
+                        $primaryException = $exception;
+                    }
+                }
             }
         }
 
@@ -243,7 +269,7 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
         $others = DomainProvider::query()
             ->where('is_active', true)
             ->where(fn ($query) => $query->whereNull('workspace_id')->orWhere('workspace_id', $domain->workspace_id))
-            ->orderByRaw("CASE LOWER(type) WHEN 'cloudflare' THEN 0 WHEN 'godaddy' THEN 1 WHEN 'namecheap' THEN 2 ELSE 3 END")
+            ->orderByRaw("CASE LOWER(type) WHEN 'cloudflare' THEN 0 WHEN 'godaddy' THEN 1 WHEN 'dynadot' THEN 2 WHEN 'namecheap' THEN 3 ELSE 4 END")
             ->orderBy('id')
             ->get();
 
@@ -281,6 +307,7 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
             'cloudflare' => $this->hasCloudflareZone($provider, $domain, $this->isPrimaryProvider($provider, $domain)),
             'namecheap' => $this->hasNamecheapDomain($provider, (string) $domain->name),
             'godaddy' => $this->hasGoDaddyDomain($provider, (string) $domain->name),
+            'dynadot' => $this->dynadotDnsApi->hasDomain($provider, (string) $domain->name),
             default => false,
         };
     }
@@ -487,6 +514,7 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
             return match (strtolower((string) $provider->type)) {
                 'namecheap' => $this->setNamecheapHosts($provider, $domain, $records),
                 'godaddy' => $this->setGoDaddyHosts($provider, $domain, $records),
+                'dynadot' => $this->dynadotDnsApi->setDns2($provider, $domain, $this->filterRecords($records)),
                 'cloudflare' => $this->cloudflareDnsApi->synchronizeInstallerRecords($provider, $zoneId, $domain, $records),
                 default => false,
             };

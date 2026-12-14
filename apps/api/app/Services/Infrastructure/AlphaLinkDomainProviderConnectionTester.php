@@ -10,7 +10,10 @@ use Throwable;
 
 class AlphaLinkDomainProviderConnectionTester
 {
-    public function __construct(private readonly CloudflareDnsApi $cloudflare) {}
+    public function __construct(
+        private readonly CloudflareDnsApi $cloudflare,
+        private readonly DynadotDnsApi $dynadot = new DynadotDnsApi,
+    ) {}
 
     public function test(DomainProvider $provider, string $clientIp): string
     {
@@ -19,6 +22,7 @@ class AlphaLinkDomainProviderConnectionTester
                 'namecheap' => $this->testNamecheap($provider, $clientIp),
                 'godaddy' => $this->testGoDaddy($provider),
                 'cloudflare' => $this->testCloudflare($provider),
+                'dynadot' => $this->testDynadot($provider),
                 default => throw new AlphaLinkDomainProviderImportException('This domain provider is not supported.'),
             };
         } catch (AlphaLinkDomainProviderImportException $exception) {
@@ -106,5 +110,20 @@ class AlphaLinkDomainProviderConnectionTester
         $this->cloudflare->testReadAccess($provider);
 
         return 'Connected to Cloudflare. The token is active and can read zones. DNS write permission was not tested.';
+    }
+
+    private function testDynadot(DomainProvider $provider): string
+    {
+        if (blank($provider->api_key)) {
+            throw new AlphaLinkDomainProviderImportException('Enter a Dynadot API key before testing.');
+        }
+
+        try {
+            $this->dynadot->testReadAccess($provider);
+        } catch (\RuntimeException $exception) {
+            throw new AlphaLinkDomainProviderImportException($exception->getMessage());
+        }
+
+        return 'Connected to Dynadot. Domain-list access is available.';
     }
 }

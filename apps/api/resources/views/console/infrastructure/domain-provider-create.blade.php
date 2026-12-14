@@ -110,15 +110,24 @@
         const testButton = document.querySelector('#test-provider');
         const resultBox = document.querySelector('#provider-result');
         const syncProviderFields = () => {
-            const cloudflare = providerType.value === 'cloudflare';
-            username.closest('.command-form-group').hidden = cloudflare;
-            password.closest('.command-form-group').hidden = cloudflare;
-            apiSecret.closest('.command-form-group').hidden = cloudflare;
-            username.required = !cloudflare;
-            apiKeyLabel.innerHTML = cloudflare ? '<i class="fas fa-shield-alt mr-1 text-purple"></i> CLOUDFLARE API TOKEN:' : '<i class="fas fa-shield-alt mr-1 text-purple"></i> API KEY:';
+            const type = providerType.value;
+            const cloudflare = type === 'cloudflare';
+            const dynadot = type === 'dynadot';
+            const keyOnly = cloudflare || dynadot;
+            username.closest('.command-form-group').hidden = keyOnly;
+            password.closest('.command-form-group').hidden = keyOnly;
+            apiSecret.closest('.command-form-group').hidden = keyOnly;
+            username.required = !keyOnly;
+            apiKeyLabel.innerHTML = cloudflare
+                ? '<i class="fas fa-shield-alt mr-1 text-purple"></i> CLOUDFLARE API TOKEN:'
+                : (dynadot
+                    ? '<i class="fas fa-shield-alt mr-1 text-purple"></i> DYNADOT API KEY:'
+                    : '<i class="fas fa-shield-alt mr-1 text-purple"></i> API KEY:');
             apiKey.placeholder = cloudflare
                 ? 'Token with Zone Read, DNS Read, and DNS Write permissions'
-                : @json($provider ? 'Leave empty to keep saved credential' : 'Enter Api Key ...');
+                : (dynadot
+                    ? (@json($provider ? 'Leave empty to keep saved credential' : 'Enter Dynadot API3 key...'))
+                    : @json($provider ? 'Leave empty to keep saved credential' : 'Enter Api Key ...'));
             apiKey.required = isNewProvider || originalProviderType !== providerType.value;
         };
         providerType.addEventListener('change', syncProviderFields);

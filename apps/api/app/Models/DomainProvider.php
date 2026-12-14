@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class DomainProvider extends Model
 {
-    public const TYPES = ['namecheap', 'godaddy', 'cloudflare'];
+    public const TYPES = ['namecheap', 'godaddy', 'cloudflare', 'dynadot'];
 
     protected $fillable = ['workspace_id', 'name', 'type', 'username', 'password', 'api_key', 'api_secret', 'is_active'];
 

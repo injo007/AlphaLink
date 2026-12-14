@@ -320,24 +320,6 @@ class AlphaLinkDomainProviderImport
         return $rows;
     }
 
-    /** @return list<array{provider_domain_id: string, name: string, have_who_is: bool, have_renew: bool, expire_at: ?string}> */
-    private function dynadotDomains(DomainProvider $provider): array
-    {
-        if (mb_strlen(trim((string) $provider->api_key)) < 4) {
-            throw new AlphaLinkDomainProviderImportException('The saved Dynadot API key is incomplete.');
-        }
-
-        try {
-            $rows = app(DynadotDnsApi::class)->listDomains($provider);
-        } catch (AlphaLinkDomainProviderImportException $exception) {
-            throw $exception;
-        } catch (Throwable) {
-            throw new AlphaLinkDomainProviderImportException('Dynadot could not be reached. Check the API key and try again.');
-        }
-
-        return $this->validateRows($rows);
-    }
-
     private function expiryDate(string $date): string
     {
         try {

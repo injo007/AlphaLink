@@ -75,7 +75,7 @@
                             </div>
                         </div>
                         <div class="command-trigger-group">
-                            @foreach (['pmta' => 'PMTA', 'tracking' => 'TRACKING', 'https' => 'HTTPS', 'proxy' => 'PROXY', 'imap' => 'IMAP', 'spf' => 'SPF', 'dkim' => 'DKIM', 'dmarc' => 'DMARC', 'clean_dns' => 'CLEAN CLOUDFLARE DNS'] as $option => $label)
+                            @foreach (['pmta' => 'PMTA', 'tracking' => 'TRACKING', 'https' => 'HTTPS', 'proxy' => 'PROXY', 'imap' => 'IMAP', 'spf' => 'SPF', 'dkim' => 'DKIM', 'dmarc' => 'DMARC', 'clean_dns' => 'CLEAN RECORDS'] as $option => $label)
                                 <div class="d-inline-flex align-items-center mr-2">
                                     <label class="command-switch mr-2">
                                         <input type="checkbox" id="reinstall-{{ $option }}" data-reinstall-option="{{ $option }}">

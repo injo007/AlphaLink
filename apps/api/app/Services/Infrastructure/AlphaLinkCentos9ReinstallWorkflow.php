@@ -705,7 +705,6 @@ class AlphaLinkCentos9ReinstallWorkflow
         foreach ($rows as $row) {
             $sub = trim((string) ($row['sub'] ?? ''));
             if ($sub !== '') {
-                $subdomains[] = 'www.'.$row['domain'];
                 $subdomains[] = $sub.'.'.$row['domain'];
             }
         }

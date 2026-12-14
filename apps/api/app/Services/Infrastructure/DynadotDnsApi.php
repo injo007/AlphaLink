@@ -127,7 +127,7 @@ class DynadotDnsApi
             if (! is_array($entry)) {
                 continue;
             }
-            $type = strtoupper(trim((string) ($entry['Type'] ?? '')));
+            $type = strtoupper(trim((string) ($entry['RecordType'] ?? $entry['Type'] ?? '')));
             $value = trim((string) ($entry['Value'] ?? ''));
             if ($type === '' || $value === '') {
                 continue;
@@ -144,8 +144,8 @@ class DynadotDnsApi
             if (! is_array($entry)) {
                 continue;
             }
-            $sub = strtolower(rtrim(trim((string) ($entry['Subdomain'] ?? '')), '.'));
-            $type = strtoupper(trim((string) ($entry['Type'] ?? '')));
+            $sub = strtolower(rtrim(trim((string) ($entry['Subhost'] ?? $entry['Subdomain'] ?? '')), '.'));
+            $type = strtoupper(trim((string) ($entry['RecordType'] ?? $entry['Type'] ?? '')));
             $value = trim((string) ($entry['Value'] ?? ''));
             if ($sub === '' || $type === '' || $value === '') {
                 continue;

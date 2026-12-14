@@ -84,8 +84,8 @@ class DynadotDnsIntegrationTest extends TestCase
                         'GetDns' => [
                             'NameServerSettings' => [
                                 'TTL' => '300',
-                                'MainDomains' => [['Type' => 'A', 'Value' => '192.0.2.10']],
-                                'SubDomains' => [['Subdomain' => 'www', 'Type' => 'CNAME', 'Value' => 'dynadot-example.com']],
+                                'MainDomains' => [['RecordType' => 'A', 'Value' => '192.0.2.10']],
+                                'SubDomains' => [['Subhost' => 'www', 'RecordType' => 'CNAME', 'Value' => 'dynadot-example.com']],
                             ],
                         ],
                     ],

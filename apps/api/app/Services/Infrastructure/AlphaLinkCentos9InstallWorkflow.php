@@ -229,9 +229,6 @@ class AlphaLinkCentos9InstallWorkflow
                 if ($ip['domain'] !== (string) $primaryDomain->name) {
                     $list[] = $ip['domain'];
                 }
-                if ($ip['sub'] !== '' || $ip['domain'] !== (string) $primaryDomain->name) {
-                    $list[] = 'www.'.$ip['domain'];
-                }
                 if ($ip['sub'] !== '') {
                     $list[] = $ip['sub'].'.'.$ip['domain'];
                 }

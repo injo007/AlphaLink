@@ -42,9 +42,7 @@ class AlphaLinkBulkInstallDnsRecordPlanner
                 $trackingHost = $this->relativeHost(strtolower(rtrim(trim($assignment['tracking_host']), '.')), $zoneName);
                 $this->appendUnique($records, $seen, $trackingHost, $ip, $family);
             }
-            if ($options['imap']) {
-                $this->appendUnique($records, $seen, $host, $hostname, 'MX');
-            }
+            $this->appendUnique($records, $seen, $host, $hostname, 'MX');
             if ($options['spf']) {
                 $spfByHost[$host][$family === 'A' ? 'ip4:'.$ip : 'ip6:'.$ip] = true;
             }
@@ -130,8 +128,8 @@ class AlphaLinkBulkInstallDnsRecordPlanner
         array $publicIpMappings = [],
     ): array {
         $records = [];
-        $spfAddresses = [];
-        $externalSpfAddresses = [];
+        $spfByHost = [];
+        $seen = [];
         $domainsWithMain = [];
         foreach ($ips as $entry) {
             if ($entry['main']) {
@@ -151,7 +149,7 @@ class AlphaLinkBulkInstallDnsRecordPlanner
 
             // The selected domain must resolve to its selected public server IPs
             // independently of whether the optional tracking application is installed.
-            $records[] = $this->record($hostname, $ip, $isIpv4 ? 'A' : 'AAAA');
+            $this->appendUnique($records, $seen, $hostname, $ip, $isIpv4 ? 'A' : 'AAAA');
 
             $shouldAddTrackingWildcards = $options['tracking'] && (
                 $entry['main']
@@ -159,25 +157,18 @@ class AlphaLinkBulkInstallDnsRecordPlanner
             );
             if ($shouldAddTrackingWildcards) {
                 $trackingWildcardsAdded[$entry['domain']] = true;
-                $records[] = $this->record('www', $ip, $isIpv4 ? 'A' : 'AAAA');
-                $records[] = $this->record('*', $ip, $isIpv4 ? 'A' : 'AAAA');
+                $this->appendUnique($records, $seen, '*', $ip, $isIpv4 ? 'A' : 'AAAA');
             }
 
-            if ($options['imap']) {
-                $records[] = $this->record($hostname, $mx, 'MX');
-            }
+            $this->appendUnique($records, $seen, $hostname, $mx, 'MX');
 
             if ($options['spf']) {
-                if ($isOwnedDomain) {
-                    $spfAddresses[] = ($isIpv4 ? 'ip4:' : 'ip6:').$ip;
-                } else {
-                    $externalSpfAddresses[$hostname][] = ($isIpv4 ? 'ip4:' : 'ip6:').$ip;
-                }
+                $spfByHost[$hostname][] = ($isIpv4 ? 'ip4:' : 'ip6:').$ip;
             }
 
             if ($options['dkim'] && ! empty($dkimPublicKey)) {
                 $recordHost = $dkimSelector.'._domainkey'.($entry['sub'] === '' ? '' : '.'.$entry['sub']);
-                $records[] = $this->record($recordHost, trim($dkimPublicKey), 'TXT');
+                $this->appendUnique($records, $seen, $recordHost, trim($dkimPublicKey), 'TXT');
             }
 
             if ($options['dmarc']) {
@@ -186,18 +177,12 @@ class AlphaLinkBulkInstallDnsRecordPlanner
                     'v=DMARC1; p=none; fo=1; rua=mailto:dmarc@%1$s; ruf=mailto:dmarc@%1$s',
                     $entry['domain'],
                 );
-                $records[] = $this->record($recordHost, $policy, 'TXT');
+                $this->appendUnique($records, $seen, $recordHost, $policy, 'TXT');
             }
         }
 
-        if ($spfAddresses !== []) {
-            $policy = 'v=spf1 '.implode(' ', array_values(array_unique($spfAddresses))).' -all';
-            $records[] = $this->record('@', $policy, 'TXT');
-            $records[] = $this->record('*', $policy, 'TXT');
-        }
-
-        foreach ($externalSpfAddresses as $hostname => $addresses) {
-            $records[] = $this->record($hostname, 'v=spf1 '.implode(' ', array_values(array_unique($addresses))).' -all', 'TXT');
+        foreach ($spfByHost as $hostname => $addresses) {
+            $this->appendUnique($records, $seen, $hostname, 'v=spf1 '.implode(' ', array_values(array_unique($addresses))).' -all', 'TXT');
         }
 
         return $records;

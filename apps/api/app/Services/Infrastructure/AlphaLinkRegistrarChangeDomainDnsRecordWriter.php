@@ -59,19 +59,30 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
     public function cleanDomainRecords(SendingDomain $domain): bool
     {
         foreach ($this->candidateProvidersFor($domain) as $provider) {
-            if (strtolower((string) $provider->type) !== 'cloudflare') {
-                continue;
+            $type = strtolower((string) $provider->type);
+            if ($type === 'cloudflare') {
+                if (! $this->hasCloudflareZone($provider, $domain, $this->isPrimaryProvider($provider, $domain))) {
+                    continue;
+                }
+
+                $savedZoneId = $this->isPrimaryProvider($provider, $domain) ? $this->cloudflareSavedZoneId($domain) : null;
+                $zoneId = $this->cloudflareDnsApi->zoneIdForExactDomain($provider, (string) $domain->name, $savedZoneId);
+                $this->cloudflareDnsApi->purgeZoneDnsRecords($provider, $zoneId, (string) $domain->name);
+
+                return true;
             }
 
-            if (! $this->hasCloudflareZone($provider, $domain, $this->isPrimaryProvider($provider, $domain))) {
-                continue;
+            if ($type === 'godaddy' && $this->hasGoDaddyDomain($provider, (string) $domain->name)) {
+                return $this->cleanGoDaddyHosts($provider, (string) $domain->name);
             }
 
-            $savedZoneId = $this->isPrimaryProvider($provider, $domain) ? $this->cloudflareSavedZoneId($domain) : null;
-            $zoneId = $this->cloudflareDnsApi->zoneIdForExactDomain($provider, (string) $domain->name, $savedZoneId);
-            $this->cloudflareDnsApi->purgeZoneDnsRecords($provider, $zoneId, (string) $domain->name);
+            if ($type === 'dynadot' && $this->dynadotDnsApi->hasDomain($provider, (string) $domain->name)) {
+                return $this->dynadotDnsApi->setDns2($provider, (string) $domain->name, []);
+            }
 
-            return true;
+            if ($type === 'namecheap' && $this->hasNamecheapDomain($provider, (string) $domain->name)) {
+                return $this->setNamecheapHosts($provider, (string) $domain->name, []);
+            }
         }
 
         return false;
@@ -639,10 +650,28 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
         }
 
         if ($replacement === []) {
-            return true;
+            return $this->cleanGoDaddyHosts($provider, $domain);
         }
 
         return $request->put('v1/domains/'.rawurlencode($domain).'/records', $replacement)->successful();
+    }
+
+    private function cleanGoDaddyHosts(DomainProvider $provider, string $domain): bool
+    {
+        $apiKey = trim((string) $provider->api_key);
+        $apiSecret = trim((string) $provider->api_secret);
+        $domain = trim($domain);
+        if (mb_strlen($apiKey) < 4 || mb_strlen($apiSecret) < 4 || $domain === '') {
+            return false;
+        }
+
+        return Http::baseUrl('https://api.godaddy.com/')
+            ->acceptJson()
+            ->timeout(60)
+            ->retry(2)
+            ->withHeaders(['Authorization' => "sso-key {$apiKey}:{$apiSecret}"])
+            ->delete('v1/domains/'.rawurlencode($domain).'/records')
+            ->successful();
     }
 
     private function isManagedEmailAuthTxt(string $content): bool

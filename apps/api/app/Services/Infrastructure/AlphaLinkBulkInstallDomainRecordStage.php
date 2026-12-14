@@ -154,7 +154,7 @@ class AlphaLinkBulkInstallDomainRecordStage
         }
 
         if (! empty($options['clean_dns'])) {
-            $log('Cleaning existing DNS records in Cloudflare for '.$domain->name);
+            $log('Cleaning existing DNS records for '.$domain->name);
             try {
                 $dnsWriter->cleanDomainRecords($domain);
             } catch (Throwable $exception) {

@@ -280,9 +280,6 @@ class AlphaLinkChangeDomainRunner
             $hostname = trim((string) $row['sub']) !== ''
                 ? trim((string) $row['sub']).'.'.(string) $domain->name
                 : (string) $domain->name;
-            if ($domain->is_our) {
-                $result[] = 'www.'.$domain->name;
-            }
             $result[] = $hostname;
         }
 

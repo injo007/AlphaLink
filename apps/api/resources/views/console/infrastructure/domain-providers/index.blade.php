@@ -81,6 +81,7 @@
 @endsection
 
 @push('scripts')
+    @include('console.infrastructure.partials.registry-logos')
     <script>
         $(function () {
             const escapeHtml = (value) => $('<div>').text(value == null ? '' : String(value)).html();
@@ -139,7 +140,14 @@
                 columns: [
                     { title: '#', data: 'id', width: '6%', render: (data) => `<span class="command-mono-badge">#${escapeHtml(data)}</span>` },
                     { title: 'NAME', data: 'name', width: '18%', render: (data) => `<span class="font-w600" style="color: #8b5cf6;">${escapeHtml(data)}</span>` },
-                    { title: 'TYPE', data: 'type', width: '14%', render: (data) => `<span class="badge-command-pill" style="color: #8b5cf6; font-weight: 700; text-transform: uppercase;">${escapeHtml(data)}</span>` },
+                    {
+                        title: 'TYPE',
+                        data: 'type',
+                        width: '14%',
+                        render: (data, type) => type === 'display'
+                            ? window.alphaLinkRegistryBadge(data)
+                            : escapeHtml(data)
+                    },
                     { title: 'USERNAME', data: 'username', width: '18%', render: (data) => `<span style="font-family: monospace; font-size: 0.8125rem;">${escapeHtml(data || 'N/A')}</span>` },
                     {
                         title: 'TOTAL DOMAINS',

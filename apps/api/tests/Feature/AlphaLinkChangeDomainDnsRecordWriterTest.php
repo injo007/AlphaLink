@@ -552,6 +552,49 @@ class AlphaLinkChangeDomainDnsRecordWriterTest extends TestCase
         ]]));
     }
 
+    public function test_cloudflare_is_checked_before_linked_non_cloudflare_registry(): void
+    {
+        $zoneId = str_repeat('a', 32);
+        $dnsRecords = [];
+        Http::fake(function ($request) use ($zoneId, &$dnsRecords) {
+            if (str_contains($request->url(), '/zones?')) {
+                return Http::response([
+                    'success' => true,
+                    'result' => [['id' => $zoneId, 'name' => 'example.co.uk']],
+                    'result_info' => ['total_pages' => 1],
+                ]);
+            }
+            if (str_ends_with($request->url(), '/dns_records/batch')) {
+                foreach ($request->data()['posts'] ?? [] as $index => $record) {
+                    $dnsRecords[] = [...$record, 'id' => str_pad(dechex($index + 1), 32, '0', STR_PAD_LEFT)];
+                }
+
+                return Http::response(['success' => true, 'result' => ['posts' => $request->data()['posts'] ?? []]]);
+            }
+            if (str_contains($request->url(), 'api.cloudflare.com')) {
+                return Http::response(['success' => true, 'result' => $dnsRecords, 'result_info' => ['total_pages' => 1]]);
+            }
+
+            return Http::response(['unexpected' => true], 500);
+        });
+
+        [$domain] = $this->ownedDomain('dynadot', ['api_key' => 'synthetic-dynadot-key']);
+        DomainProvider::query()->create([
+            'workspace_id' => $domain->workspace_id,
+            'name' => 'Primary Cloudflare',
+            'type' => 'cloudflare',
+            'is_active' => true,
+            'api_key' => 'synthetic-cloudflare-token',
+        ]);
+
+        $writer = app(AlphaLinkBulkInstallDomainDnsRecordWriter::class);
+        self::assertTrue($writer->isDomainAvailable($domain));
+        self::assertTrue($writer->setHosts($domain, [[
+            'host' => '@', 'address' => '203.0.113.12', 'type' => 'A', 'ttl' => '60',
+        ]]));
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'api.dynadot.com'));
+    }
+
     /** @param array<string, mixed> $credentials @return array{SendingDomain, DomainProvider} */
     private function ownedDomain(string $type, array $credentials): array
     {

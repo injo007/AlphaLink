@@ -41,8 +41,9 @@
                 </div>
 
                 <div class="command-form-group">
-                    <label class="command-form-label" for="type">
-                        <i class="fas fa-layer-group mr-1 text-purple"></i> PROVIDER TYPE
+                    <label class="command-form-label d-flex align-items-center" style="gap: 8px;" for="type">
+                        <i class="fas fa-layer-group mr-1 text-purple"></i> <span>PROVIDER TYPE</span>
+                        <span id="provider-type-logo" class="ml-auto"></span>
                     </label>
                     <div class="command-select-wrapper">
                         <select class="command-form-control command-select" id="type" name="type" required>
@@ -98,6 +99,7 @@
 @endsection
 
 @push('scripts')
+    @include('console.infrastructure.partials.registry-logos')
     <script>
         const providerType = document.querySelector('#type');
         const username = document.querySelector('#username');
@@ -109,8 +111,12 @@
         const isNewProvider = @json(! $provider);
         const testButton = document.querySelector('#test-provider');
         const resultBox = document.querySelector('#provider-result');
+        const providerTypeLogo = document.querySelector('#provider-type-logo');
         const syncProviderFields = () => {
             const type = providerType.value;
+            if (providerTypeLogo && typeof window.alphaLinkRegistryBadge === 'function') {
+                providerTypeLogo.innerHTML = window.alphaLinkRegistryBadge(type);
+            }
             const cloudflare = type === 'cloudflare';
             const dynadot = type === 'dynadot';
             const keyOnly = cloudflare || dynadot;

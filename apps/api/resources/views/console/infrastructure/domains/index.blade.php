@@ -150,6 +150,7 @@
 @endsection
 
 @push('scripts')
+    @include('console.infrastructure.partials.registry-logos')
     <script>
         $(function () {
             const endpoint = @json(route('console.infrastructure.domains.index', $workspace->id));
@@ -359,12 +360,27 @@
                     {data: null, defaultContent: '', orderable: false, searchable: false, className: 'select-checkbox'},
                     {title: '#', data: 'id', render: (data) => `<span class="badge badge-light border font-mono font-size-xs text-muted" title="${escapeHtml(data)}">#${escapeHtml(data)}</span>`},
                     {title: 'DID', data: 'domain_id', defaultContent: '', render: (data) => data ? `<span class="badge badge-light border font-mono">${escapeHtml(data)}</span>` : '<span class="text-muted">—</span>'},
-                    {title: 'ACCOUNT', data: 'provider', render: (data) => data ? `<span class="badge badge-light border text-purple font-w700">${escapeHtml(data.name)}</span> <small class="text-muted">(${escapeHtml(data.type)})</small>` : '<span class="text-muted">—</span>'},
                     {
-                        title: 'DNS', data: 'dns', render: (data) => {
+                        title: 'ACCOUNT',
+                        data: 'provider',
+                        render: (data, type) => {
+                            if (type !== 'display') { return data ? `${data.name} (${data.type})` : ''; }
+                            if (!data) { return '<span class="text-muted">—</span>'; }
+                            const logo = window.alphaLinkRegistryLogoSvg(data.type, 16);
+                            return `<span class="d-inline-flex align-items-center" style="gap: 6px;">${logo}<span class="badge badge-light border text-purple font-w700">${escapeHtml(data.name)}</span> <small class="text-muted">(${escapeHtml(data.type)})</small></span>`;
+                        }
+                    },
+                    {
+                        title: 'DNS', data: 'dns', render: (data, type, row) => {
                             const dns = String(data ?? '');
-                            if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(dns)) { return escapeHtml(dns); }
-                            return `<a class="command-table-link font-w600" href="//${escapeHtml(dns)}" target="_blank" rel="noopener noreferrer">${escapeHtml(dns)}</a>`;
+                            if (type !== 'display') { return dns; }
+                            const logo = row?.provider?.type
+                                ? `<span title="${escapeHtml(String(row.provider.type).toUpperCase())}">${window.alphaLinkRegistryLogoSvg(row.provider.type, 16)}</span>`
+                                : '';
+                            if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(dns)) {
+                                return `<span class="d-inline-flex align-items-center" style="gap: 6px;">${logo}<span>${escapeHtml(dns)}</span></span>`;
+                            }
+                            return `<span class="d-inline-flex align-items-center" style="gap: 6px;">${logo}<a class="command-table-link font-w600" href="//${escapeHtml(dns)}" target="_blank" rel="noopener noreferrer">${escapeHtml(dns)}</a></span>`;
                         }
                     },
                     {

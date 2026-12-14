@@ -342,7 +342,11 @@ class AlphaLinkChangeDomainRunner
                 'dmarc' => $options['dmarc'],
             ], $dkimSelector, $dkimPublicKey);
 
-            if (! $group['domain']->is_our) {
+            $inRegistry = $this->dnsWriter instanceof AlphaLinkBulkInstallDomainDnsRecordWriter
+                && $this->dnsWriter->isDomainAvailable($group['domain']);
+            $group['registry_available'] = $inRegistry;
+
+            if (! $group['domain']->is_our && ! $inRegistry) {
                 $pendingManualDnsPlans[] = [
                     'domain_id' => (string) $group['domain']->getKey(),
                     'domain' => (string) $group['domain']->name,
@@ -384,7 +388,8 @@ class AlphaLinkChangeDomainRunner
         $results = [];
         foreach ($groups as $group) {
             $domain = $group['domain'];
-            if (! $domain->is_our) {
+            $inRegistry = (bool) ($group['registry_available'] ?? false);
+            if (! $domain->is_our && ! $inRegistry) {
                 $results[(string) $domain->getKey()] = (bool) ($group['external_dns_verified'] ?? false);
                 $log('External DNS was verified before host changes; no provider records were changed for '.$domain->name);
 
@@ -399,7 +404,12 @@ class AlphaLinkChangeDomainRunner
                 'dkim' => $options['dkim'],
                 'dmarc' => $options['dmarc'],
             ], $dkimSelector, $dkimPublicKey);
-            $success = $this->dnsWriter->setHosts($domain, $records);
+            try {
+                $success = $this->dnsWriter->setHosts($domain, $records);
+            } catch (\Throwable $exception) {
+                $success = false;
+                $log('DNS provider update failed for '.$domain->name.': '.$exception->getMessage());
+            }
             $results[(string) $domain->getKey()] = $success;
             $log($success ? 'Done Setting Records' : 'Failed Setting Records');
         }

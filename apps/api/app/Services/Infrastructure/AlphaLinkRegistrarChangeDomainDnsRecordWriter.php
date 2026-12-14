@@ -258,25 +258,43 @@ class AlphaLinkRegistrarChangeDomainDnsRecordWriter implements AlphaLinkAssignme
         $candidates = [];
         $seenIds = [];
 
-        if ($domain->domains_provider_id !== null) {
-            $primary = $this->providerFor($domain);
-            if ($primary instanceof DomainProvider && $primary->is_active) {
-                $candidates[] = $primary;
-                $seenIds[(string) $primary->getKey()] = true;
-            }
-        }
-
-        $others = DomainProvider::query()
+        $allActive = DomainProvider::query()
             ->where('is_active', true)
             ->where(fn ($query) => $query->whereNull('workspace_id')->orWhere('workspace_id', $domain->workspace_id))
             ->orderByRaw("CASE LOWER(type) WHEN 'cloudflare' THEN 0 WHEN 'godaddy' THEN 1 WHEN 'dynadot' THEN 2 WHEN 'namecheap' THEN 3 ELSE 4 END")
             ->orderBy('id')
             ->get();
 
-        foreach ($others as $other) {
-            $key = (string) $other->getKey();
+        $primary = $domain->domains_provider_id !== null ? $this->providerFor($domain) : null;
+
+        // Always check Cloudflare first (preferring the domain's linked Cloudflare provider if set).
+        if ($primary instanceof DomainProvider && $primary->is_active && strtolower((string) $primary->type) === 'cloudflare') {
+            $candidates[] = $primary;
+            $seenIds[(string) $primary->getKey()] = true;
+        }
+        foreach ($allActive as $provider) {
+            if (strtolower((string) $provider->type) !== 'cloudflare') {
+                continue;
+            }
+            $key = (string) $provider->getKey();
             if (! isset($seenIds[$key])) {
-                $candidates[] = $other;
+                $candidates[] = $provider;
+                $seenIds[$key] = true;
+            }
+        }
+
+        // Next check the domain's linked non-Cloudflare provider, then all remaining active registries.
+        if ($primary instanceof DomainProvider && $primary->is_active) {
+            $key = (string) $primary->getKey();
+            if (! isset($seenIds[$key])) {
+                $candidates[] = $primary;
+                $seenIds[$key] = true;
+            }
+        }
+        foreach ($allActive as $provider) {
+            $key = (string) $provider->getKey();
+            if (! isset($seenIds[$key])) {
+                $candidates[] = $provider;
                 $seenIds[$key] = true;
             }
         }

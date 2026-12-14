@@ -349,7 +349,7 @@ class DynadotDnsApi
         $query = array_merge(['key' => $apiKey, 'command' => $command], $params);
         $request = $this->request();
         $response = $post
-            ? $request->asForm()->post(self::API_URL, $query)
+            ? $request->asForm()->post(self::API_URL.'?'.http_build_query(['key' => $apiKey, 'command' => $command]), $params)
             : $request->get(self::API_URL, $query);
 
         return $this->extractPayload($response, $responseKey);

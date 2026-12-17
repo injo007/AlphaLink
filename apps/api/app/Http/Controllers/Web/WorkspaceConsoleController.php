@@ -653,7 +653,7 @@ class WorkspaceConsoleController extends Controller
             $setup['failover_purge_spool'] = $failoverPurgeSpool;
             $payload['send_setup'] = $setup;
 
-            $lockedRevision->forceFill(['payload' => $payload])->save();
+            $lockedRevision->updateQuickEditPayload($payload);
 
             CampaignSendRun::query()
                 ->where('campaign_id', $record->getKey())

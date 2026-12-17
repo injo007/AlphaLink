@@ -29,4 +29,12 @@ class CampaignRevision extends Model
         static::updating(fn () => throw new LogicException('Campaign revisions are immutable.'));
         static::deleting(fn () => throw new LogicException('Campaign revisions are immutable.'));
     }
+
+    /** @param array<string, mixed> $payload */
+    public function updateQuickEditPayload(array $payload): void
+    {
+        static::withoutEvents(function () use ($payload): void {
+            $this->forceFill(['payload' => $payload])->save();
+        });
+    }
 }

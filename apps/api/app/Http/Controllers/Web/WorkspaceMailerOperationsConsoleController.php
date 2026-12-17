@@ -474,7 +474,7 @@ class WorkspaceMailerOperationsConsoleController extends Controller
             $setup['parameters'] = $params;
             $payload['send_setup'] = $setup;
 
-            $lockedRevision->forceFill(['payload' => $payload])->save();
+            $lockedRevision->updateQuickEditPayload($payload);
 
             WarmupSendRun::query()
                 ->where('campaign_id', $draft->getKey())

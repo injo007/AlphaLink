@@ -1665,11 +1665,11 @@ size_horizon_workers() {
     # Redis, or PostgreSQL. Allow two queue workers per effective CPU, while
     # reserving 30% of RAM plus 1 GiB and 30% of PostgreSQL connections (at
     # least 20) for PHP-FPM, PostgreSQL, Valkey, Nginx, the OS, and operations.
-    cpu_budget=$((cpu_count * 2))
+    cpu_budget=$((cpu_count * 4))
     (( cpu_budget >= 7 )) || cpu_budget=7
     memory_reserve_mib=$((memory_mib * 30 / 100))
     (( memory_reserve_mib >= 1024 )) || memory_reserve_mib=1024
-    memory_worker_budget=$(((memory_mib - memory_reserve_mib - 1024) / 384))
+    memory_worker_budget=$(((memory_mib - memory_reserve_mib - 1024) / 192))
     database_reserve=$(((postgres_max_connections * 30 + 99) / 100))
     (( database_reserve >= 20 )) || database_reserve=20
     database_worker_budget=$((postgres_max_connections - database_reserve))
@@ -1712,8 +1712,8 @@ size_php_fpm_workers() {
 
     # Keep live web requests, including campaign redirects, within the web
     # share of PostgreSQL connections and an estimated 256 MiB per FPM child.
-    cpu_budget=$((cpu_count * 2))
-    memory_budget=$((memory_mib * 15 / 100 / 256))
+    cpu_budget=$((cpu_count * 4))
+    memory_budget=$((memory_mib * 25 / 100 / 128))
     database_reserve=$(((postgres_max_connections * 30 + 99) / 100))
     (( database_reserve >= 20 )) || database_reserve=20
     database_worker_budget=$((postgres_max_connections - database_reserve - 10))
@@ -1743,6 +1743,7 @@ pm.start_servers = ${start_servers}
 pm.min_spare_servers = ${min_spare_servers}
 pm.max_spare_servers = ${max_spare_servers}
 pm.max_requests = 500
+request_terminate_timeout = 120s
 POOL
     chown root:www-data "$temporary_file"
     chmod 0640 "$temporary_file"

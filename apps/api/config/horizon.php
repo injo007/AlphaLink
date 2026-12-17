@@ -210,7 +210,7 @@ return [
             'maxJobs' => 1000,
             'memory' => 128,
             'tries' => 3,
-            'timeout' => 60,
+            'timeout' => 180,
             'nice' => 0,
         ],
         'audience-imports' => [
